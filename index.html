@@ -128,7 +128,8 @@ nav .logo{font-weight:500}
 .song .al .cv{width:30px;height:30px;border-radius:3px;flex:none;object-fit:cover;box-shadow:0 0 0 1px var(--line);background:var(--line)}
 .music .now{display:flex;align-items:center;gap:14px;justify-content:flex-end}
 .music .now .ncv{width:56px;height:56px;border-radius:4px;box-shadow:0 10px 30px -10px rgba(0,0,0,.4);flex:none}
-.cpv{position:fixed;left:0;top:0;z-index:15;width:220px;height:220px;border-radius:6px;pointer-events:none;opacity:0;transform:scale(.6);box-shadow:0 24px 60px -20px rgba(0,0,0,.5);object-fit:cover}
+.cpv{position:fixed;left:0;top:0;z-index:15;width:220px;height:220px;border-radius:6px;overflow:hidden;pointer-events:none;opacity:0;transform:scale(.6);box-shadow:0 24px 60px -20px rgba(0,0,0,.5)}
+.cpv img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .15s}.cpv img.on.ld{opacity:1}
 @media (any-hover:none){.cpv{display:none}}
 .song:hover .tt,.song:focus-visible .tt{transform:translateX(8px)}
 .song:focus-visible{outline:none}
@@ -832,12 +833,22 @@ songBtns.forEach(b => b.addEventListener('click', () => {
   $('musicNow').innerHTML = on ? `${al ? `<img class="ncv" src="${cover(b.dataset.k, 200)}" alt="《${al.n}》封面" width="56" height="56">` : ''}<span>现在是《${al ? al.n : ''}》的颜色 · <b>${b.querySelector('.tt').textContent}</b><br>再点一次换回来</span>` : musicHint;
 }));
 /* hovering a song shows its album cover beside the cursor (mouse only) */
-const cpv = document.createElement('img'); cpv.className = 'cpv'; cpv.alt = ''; document.body.append(cpv);
+/* one <img> per album, preloaded before the cursor gets there, so switching songs swaps the cover at once;
+   an image still loading shows its album's colour instead of the previous cover */
+const cpv = document.createElement('div'); cpv.className = 'cpv'; cpv.setAttribute('aria-hidden', 'true'); document.body.append(cpv);
+const cpvImgs = {};
+const coverImg = k => {
+  if (!cpvImgs[k]) { const im = new Image(); im.alt = ''; im.decoding = 'async'; im.onload = () => im.classList.add('ld'); im.src = cover(k, 400); cpvImgs[k] = im; cpv.append(im); }
+  return cpvImgs[k];
+};
 if (matchMedia('(any-hover: hover)').matches) {
   const xTo = gsap.quickTo(cpv, 'x', { duration: .5, ease: 'power3' }), yTo = gsap.quickTo(cpv, 'y', { duration: .5, ease: 'power3' });
   let curK = null;
+  const preloadAll = () => Object.keys(albums).forEach(coverImg);
+  ScrollTrigger.create({ trigger: '#music', start: 'top 150%', once: true, onEnter: () => (window.requestIdleCallback || setTimeout)(preloadAll) });
   songBtns.forEach(b => {
-    b.addEventListener('pointerenter', e => { const k = b.dataset.k; if (!albums[k]) return; if (k !== curK) { cpv.src = cover(k, 400); curK = k; } gsap.set(cpv, { x: e.clientX + 36, y: e.clientY - 110 }); gsap.to(cpv, { scale: 1, rotate: gsap.utils.random(-5, 5), opacity: 1, duration: .45, ease: 'expo.out', overwrite: 'auto' }); });
+    b.addEventListener('pointerenter', e => { const k = b.dataset.k; if (!albums[k]) return;
+      if (k !== curK) { const im = coverImg(k); cpv.style.background = albums[k].bg; for (const x of cpv.children) x.classList.toggle('on', x === im); curK = k; } gsap.set(cpv, { x: e.clientX + 36, y: e.clientY - 110 }); gsap.to(cpv, { scale: 1, rotate: gsap.utils.random(-5, 5), opacity: 1, duration: .45, ease: 'expo.out', overwrite: 'auto' }); });
     b.addEventListener('pointermove', e => { xTo(e.clientX + 36); yTo(e.clientY - 110); });
     b.addEventListener('pointerleave', () => gsap.to(cpv, { scale: .6, opacity: 0, duration: .3, ease: 'power2.in', overwrite: 'auto' }));
   });
