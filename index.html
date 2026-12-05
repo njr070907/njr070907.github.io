@@ -322,7 +322,8 @@ html.game-open .cursor{display:none}
   .g-knob{width:54px;height:54px;border-radius:50%;background:#002fa7;box-shadow:0 8px 20px -8px rgba(0,47,167,.7)}
   .g-btns{position:absolute;right:18px;bottom:calc(26px + env(safe-area-inset-bottom));display:grid;grid-template-columns:auto auto;gap:10px;align-items:end}
   .g-btns button{width:72px;height:72px;border-radius:50%;border:1px solid rgba(11,31,58,.14);background:rgba(255,255,255,.5);backdrop-filter:blur(6px);font-size:14px}
-  .g-btns .g-reset{width:52px;height:52px;font-size:12px;grid-column:1/3;justify-self:end}
+  .g-btns .g-reset,.g-btns .g-light{width:52px;height:52px;font-size:12px;justify-self:end}
+  .g-btns .g-light.on{background:#fff3c4}
   .g-btns button.on{background:#ff6b6b;color:#fff}
   .g-prompt{bottom:calc(170px + env(safe-area-inset-bottom))}
   .g-toast{top:150px}
@@ -488,8 +489,8 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
   <div class="g-timer" aria-live="polite"></div>
   <div class="g-toast" aria-live="polite"></div>
   <button class="g-prompt"></button>
-  <div class="g-help">WASD / 方向键 开车 · 空格 漂移 · Shift 加速 · R 复位 · M 地图 · 滚轮 缩放 · Esc 下车</div>
-  <div class="g-touch"><div class="g-stick"><div class="g-knob"></div></div><div class="g-btns"><button class="g-reset">复位</button><button class="g-brake">漂移</button><button class="g-boost">加速</button></div></div>
+  <div class="g-help">WASD / 方向键 开车 · 空格 漂移 · Shift 加速 · L 车灯 · R 复位 · M 地图 · 滚轮 缩放 · Esc 下车</div>
+  <div class="g-touch"><div class="g-stick"><div class="g-knob"></div></div><div class="g-btns"><button class="g-light">车灯</button><button class="g-reset">复位</button><button class="g-brake">漂移</button><button class="g-boost">加速</button></div></div>
   <div class="g-load">正在把车开出来…</div>
 </div>
 <div class="cursor" id="cursor"><span id="cursorText">查看</span></div>

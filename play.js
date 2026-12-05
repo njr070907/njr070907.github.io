@@ -31,7 +31,7 @@ export async function start(root, hooks = {}) {
 
   /* ---------- physics world ---------- */
   const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
-  world.broadphase = new CANNON.SAPBroadphase(world);
+  world.broadphase = new CANNON.NaiveBroadphase();   // SAP only re-sorts on add/remove here, so far-off props were missed
   world.allowSleep = true;
   const groundMat = new CANNON.Material('ground'), propMat = new CANNON.Material('prop'), ballMat = new CANNON.Material('ball');
   world.defaultContactMaterial.friction = .35; world.defaultContactMaterial.restitution = .15;
@@ -125,6 +125,7 @@ export async function start(root, hooks = {}) {
       return new THREE.CanvasTexture(cv);
     })();
     const beamM = new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .55 });
+    car.userData.lamps = { lightM, tailM, beamM };
     [-.44, .44].forEach(x => { const b = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 3.2), beamM); b.rotation.x = -Math.PI / 2; b.position.set(x, -.5, 2.75); b.renderOrder = 2; car.add(b); car.userData.beams = (car.userData.beams || []).concat(b); });
     shadowy(car); car.userData.beams.forEach(b => { b.castShadow = b.receiveShadow = false; }); scene.add(car);
   }
@@ -366,6 +367,11 @@ export async function start(root, hooks = {}) {
   let toastT = 0;
   const say = (html, ms = 2200) => { toast.innerHTML = html; toast.classList.add('on'); toastT = ms / 1000; };
 
+  /* ---------- headlights: off by default, L or the 车灯 button; tail lamps flare when braking ---------- */
+  let lightsOn = localStorage.getItem('njr-game-lights') === '1', lampK = lightsOn ? 1 : 0;
+  const setLights = on => { lightsOn = on; localStorage.setItem('njr-game-lights', on ? '1' : '0'); root.querySelector('.g-light').classList.toggle('on', on); say(on ? '开灯' : '关灯', 900); };
+  root.querySelector('.g-light').classList.toggle('on', lightsOn);
+
   /* ---------- input ---------- */
   const keys = new Set();
   const onKey = e => {
@@ -375,6 +381,7 @@ export async function start(root, hooks = {}) {
     if (down && k === 'm') { setMap(!mapOpen); return; }
     if (down && k === 'escape' && mapOpen) { setMap(false); return; }
     if (mapOpen) { keys.clear(); return; }
+    if (down && k === 'l') setLights(!lightsOn);
     if (down && k === 'r') reset();
     if (down && k === 'enter' && activePad) activate(activePad);
   };
@@ -397,6 +404,7 @@ export async function start(root, hooks = {}) {
     el.addEventListener('touchstart', on(true), { passive: false }); el.addEventListener('touchend', on(false)); el.addEventListener('touchcancel', on(false)); };
   hold('.g-brake', 'brake'); hold('.g-boost', 'boost');
   $('.g-reset').addEventListener('click', () => reset());
+  $('.g-light').addEventListener('click', () => setLights(!lightsOn));
   prompt.addEventListener('click', () => activePad && activate(activePad));
   let zoom = 1;
   const onWheel = e => { e.preventDefault(); zoom = THREE.MathUtils.clamp(zoom * (1 + e.deltaY * .001), .6, 1.7); };
@@ -556,6 +564,11 @@ export async function start(root, hooks = {}) {
     bgCol.lerp(bgTarget, 1 - Math.exp(-dt * 3));   // the ground texture is mint, so tint it by bg / mint
     groundMesh.material.color.setRGB(Math.min(1, bgCol.r / MINT.r), Math.min(1, bgCol.g / MINT.g), Math.min(1, bgCol.b / MINT.b));
 
+    lampK += ((lightsOn ? 1 : 0) - lampK) * (1 - Math.exp(-dt * 8));
+    const L = car.userData.lamps;
+    L.beamM.opacity = .55 * lampK; car.userData.beams.forEach(b => { b.visible = lampK > .02; });
+    L.lightM.emissiveIntensity = .12 + 1.5 * lampK;
+    L.tailM.emissiveIntensity += (((kDown || hand) ? 1.8 : .3) - L.tailM.emissiveIntensity) * (1 - Math.exp(-dt * 14));
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.classList.remove('on'); }
     drawMap(mini, miniSize, false); if (mapOpen) drawMap(bigCv, bigSize, true);
     renderer.render(scene, camera);
