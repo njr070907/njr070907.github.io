@@ -186,8 +186,10 @@ nav .logo{font-weight:500}
 .idol .tlb[aria-expanded="true"] .pl{transform:rotate(45deg)}
 .idol .tlw{display:grid;grid-template-rows:0fr;transition:grid-template-rows .7s var(--ease)}
 .idol .tlw>div{overflow:hidden;min-height:0}
+.idol ol.old{padding-top:14px}.idol ol.old::before{bottom:0}.idol ol.recent{padding-top:0}.idol ol.recent::before{top:0}
+.idol .tlb+.tlw:not(.open)+ol.recent{padding-top:14px}
 .idol .tlw.open{grid-template-rows:1fr}
-.idol ol{list-style:none;margin:14px 0 8px;padding:0;position:relative}
+.idol ol{list-style:none;margin:0;padding:0;position:relative}
 .idol ol::before{content:"";position:absolute;left:5.6em;top:6px;bottom:6px;width:1px;background:var(--line)}
 .idol li{display:grid;grid-template-columns:5.6em minmax(0,1fr);gap:22px;padding:12px 0;position:relative}
 .idol li::before{content:"";position:absolute;left:calc(5.6em - 4px);top:20px;width:9px;height:9px;border-radius:50%;background:var(--accent)}
@@ -393,8 +395,9 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
         <span class="label">我的偶像</span>
         <h3 class="display">Neymar Jr</h3>
         <div class="sub">巴西 · 前锋 · 1992 年生 · 现效力桑托斯</div>
-        <button class="tlb" id="tlb" aria-expanded="false" aria-controls="tlw" data-cursor="link"><span>生涯经历</span><span class="n">11 段</span><span class="pl" aria-hidden="true"></span></button>
-        <div class="tlw" id="tlw"><div><ol><li><span class="yr">2009</span><div><span class="cl">桑托斯</span><p>17 岁在桑托斯一线队首秀</p></div></li><li><span class="yr">2010</span><div><span class="cl">巴西队</span><p>国家队首秀对美国，首秀就进球</p></div></li><li><span class="yr">2011</span><div><span class="cl">桑托斯</span><p>拿下南美解放者杯；对弗拉门戈的进球获普斯卡什奖</p></div></li><li><span class="yr">2013</span><div><span class="cl">巴西队 · 巴塞罗那</span><p>联合会杯冠军和金球奖；夏天加盟巴塞罗那，穿 11 号</p></div></li><li><span class="yr">2015</span><div><span class="cl">巴塞罗那</span><p>和梅西、苏亚雷斯组成 MSN，拿下欧冠、西甲、国王杯三冠王</p></div></li><li><span class="yr">2016</span><div><span class="cl">巴西队</span><p>里约奥运会决赛罚进制胜点球，巴西男足第一枚奥运金牌</p></div></li><li><span class="yr">2017</span><div><span class="cl">巴黎圣日耳曼</span><p>2.22 亿欧元转会，至今仍是世界纪录</p></div></li><li><span class="yr">2018–23</span><div><span class="cl">巴黎圣日耳曼</span><p>五次法甲冠军，2020 年打进欧冠决赛</p></div></li><li><span class="yr">2023</span><div><span class="cl">巴西队 · 利雅得新月</span><p>超越贝利成为巴西队历史射手王；转会沙特，同年膝盖十字韧带重伤</p></div></li><li><span class="yr">2025</span><div><span class="cl">桑托斯</span><p>回到出道的桑托斯</p></div></li><li><span class="yr">2026</span><div><span class="cl">巴西队</span><p>第四届世界杯进球（对挪威），赛后告别国家队，留下 80 球的队史纪录</p></div></li></ol></div></div>
+        <button class="tlb" id="tlb" aria-expanded="false" aria-controls="tlw" data-cursor="link"><span>更早经历</span><span class="n">8 段</span><span class="pl" aria-hidden="true"></span></button>
+        <div class="tlw" id="tlw"><div><ol class="old"><li><span class="yr">2009</span><div><span class="cl">桑托斯</span><p>17 岁在桑托斯一线队首秀</p></div></li><li><span class="yr">2010</span><div><span class="cl">巴西队</span><p>国家队首秀对美国，首秀就进球</p></div></li><li><span class="yr">2011</span><div><span class="cl">桑托斯</span><p>拿下南美解放者杯；对弗拉门戈的进球获普斯卡什奖</p></div></li><li><span class="yr">2013</span><div><span class="cl">巴西队 · 巴塞罗那</span><p>联合会杯冠军和金球奖；夏天加盟巴塞罗那，穿 11 号</p></div></li><li><span class="yr">2015</span><div><span class="cl">巴塞罗那</span><p>和梅西、苏亚雷斯组成 MSN，拿下欧冠、西甲、国王杯三冠王</p></div></li><li><span class="yr">2016</span><div><span class="cl">巴西队</span><p>里约奥运会决赛罚进制胜点球，巴西男足第一枚奥运金牌</p></div></li><li><span class="yr">2017</span><div><span class="cl">巴黎圣日耳曼</span><p>2.22 亿欧元转会，至今仍是世界纪录</p></div></li><li><span class="yr">2018–23</span><div><span class="cl">巴黎圣日耳曼</span><p>五次法甲冠军，2020 年打进欧冠决赛</p></div></li></ol></div></div>
+        <ol class="recent"><li><span class="yr">2023</span><div><span class="cl">巴西队 · 利雅得新月</span><p>超越贝利成为巴西队历史射手王；转会沙特，同年膝盖十字韧带重伤</p></div></li><li><span class="yr">2025</span><div><span class="cl">桑托斯</span><p>回到出道的桑托斯</p></div></li><li><span class="yr">2026</span><div><span class="cl">巴西队</span><p>第四届世界杯进球（对挪威），赛后告别国家队，留下 80 球的队史纪录</p></div></li></ol>
       </div>
     </div>
   </section>
@@ -685,6 +688,7 @@ gsap.from('.idol .ph', { clipPath: 'inset(100% 0 0 0)', duration: 1.3, ease: 'ex
     if (o) gsap.fromTo(lis, { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: .7, ease: 'expo.out', stagger: .05, delay: .1 });
     else b.getBoundingClientRect().top < 0 && b.scrollIntoView({ block: 'center' });
     setTimeout(() => ScrollTrigger.refresh(), 750); }); }
+gsap.from('.idol ol.recent li', { y: 24, opacity: 0, duration: .9, ease: 'expo.out', stagger: .08, scrollTrigger: { trigger: '.idol ol.recent', start: 'top 88%' } });
 board.addEventListener('click', race);
 
 /* statement lights up as you read */
