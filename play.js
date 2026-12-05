@@ -1,0 +1,478 @@
+/* Playground — drive a little car around NJR's world.
+   three.js renders, cannon-es simulates. A raycast vehicle (suspension, grip, handbrake drift), knockable props,
+   a 100 m strip timed against NJR's 11"78, a football pitch with a goal, and pads that lead back into the site.
+   Loaded on demand by index.html: start(root, hooks) builds everything; the returned stop() tears it all down. */
+import * as THREE from 'three';
+import * as CANNON from 'cannon-es';
+import { FontLoader } from 'three/addons/loaders/FontLoader.js';
+import { TextGeometry } from 'three/addons/geometries/TextGeometry.js';
+
+const C = { mint: 0xd8f3e8, mintDeep: 0xa9dcc6, klein: 0x002fa7, coral: 0xff6b6b, ink: 0x0b1f3a, sand: 0xf3e6c8, white: 0xfdfcf7, red: 0xa50044, gold: 0xffd27a, track: 0xb0402c };
+
+export async function start(root, hooks = {}) {
+  /* ---------- renderer, scene, camera ---------- */
+  const canvas = root.querySelector('canvas');
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.NoToneMapping;   // keep the site's flat, saturated palette
+  const scene = new THREE.Scene();
+  const bgCol = new THREE.Color(C.mint);
+  scene.background = bgCol; scene.fog = new THREE.Fog(bgCol, 46, 95);
+  const camera = new THREE.PerspectiveCamera(36, 1, .1, 300);
+
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x9fc7b6, 1.05));
+  const sun = new THREE.DirectionalLight(0xfff4e6, 1.55);
+  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 90 }); sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.bias = -.0004; sun.shadow.normalBias = .03;
+  scene.add(sun, sun.target);
+
+  /* ---------- physics world ---------- */
+  const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
+  world.broadphase = new CANNON.SAPBroadphase(world);
+  world.allowSleep = true;
+  const groundMat = new CANNON.Material('ground'), propMat = new CANNON.Material('prop'), ballMat = new CANNON.Material('ball');
+  world.defaultContactMaterial.friction = .35; world.defaultContactMaterial.restitution = .15;
+  world.addContactMaterial(new CANNON.ContactMaterial(groundMat, propMat, { friction: .45, restitution: .1 }));
+  world.addContactMaterial(new CANNON.ContactMaterial(groundMat, ballMat, { friction: .4, restitution: .55 }));
+  world.addContactMaterial(new CANNON.ContactMaterial(propMat, ballMat, { friction: .3, restitution: .5 }));
+
+  // boxes, not planes: SAP broadphase misses infinite planes in ray queries, which the wheels rely on
+  const ground = new CANNON.Body({ mass: 0, material: groundMat, shape: new CANNON.Box(new CANNON.Vec3(70, 1, 70)) });
+  ground.position.set(0, -1, 0); world.addBody(ground);
+  const HALF = 48;   // invisible walls keep the car on the map
+  [[0, -HALF - 1, 60, 1], [0, HALF + 1, 60, 1], [-HALF - 1, 0, 1, 60], [HALF + 1, 0, 1, 60]].forEach(([x, z, hx, hz]) => {
+    const w = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(hx, 4, hz)) });
+    w.position.set(x, 4, z); world.addBody(w);
+  });
+
+  /* ---------- ground: mint with contour lines, like the site's background ---------- */
+  const groundTex = (() => {
+    const N = 1024, cv = document.createElement('canvas'); cv.width = cv.height = N;
+    const g = cv.getContext('2d'), img = g.createImageData(N, N), d = img.data;
+    const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+    const noise = (x, y) => {
+      const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi, u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+      const a = hash(xi, yi), b = hash(xi + 1, yi), c = hash(xi, yi + 1), e = hash(xi + 1, yi + 1);
+      return a + (b - a) * u + (c - a) * v + (a - b - c + e) * u * v;
+    };
+    const fbm = (x, y) => noise(x, y) * .55 + noise(x * 2.1 + 5, y * 2.1) * .28 + noise(x * 4.3, y * 4.3 + 9) * .17;
+    const base = [216, 243, 232], line = [150, 205, 184];
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+      const h = fbm(i / N * 7, j / N * 7) * 14, f = h - Math.floor(h);
+      const dist = Math.min(f, 1 - f), k = Math.max(0, 1 - dist / .06) * (Math.floor(h) % 4 === 0 ? 1 : .55);
+      const p = (j * N + i) * 4;
+      for (let c = 0; c < 3; c++) d[p + c] = base[c] + (line[c] - base[c]) * k;
+      d[p + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    return t;
+  })();
+  const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2 + 60, HALF * 2 + 60), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
+  groundMesh.rotation.x = -Math.PI / 2; groundMesh.receiveShadow = true; scene.add(groundMesh);
+
+  /* ---------- helpers ---------- */
+  const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .62, metalness: 0, flatShading: true, ...o });
+  const shadowy = m => { m.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); return m; };
+  const dynamic = [];   // [mesh, body] pairs kept in sync every frame
+  const link = (mesh, body) => { dynamic.push([mesh, body]); scene.add(mesh); world.addBody(body); return body; };
+  const label = (text, { size = 64, color = '#0b1f3a', font = '"Ma Shan Zheng", serif', w = 512, h = 160 } = {}) => {
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+    const g = cv.getContext('2d'); g.fillStyle = color; g.font = `${size}px ${font}`; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, w / 2, h / 2 + size * .06);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+    return new THREE.Mesh(new THREE.PlaneGeometry(w / 100, h / 100), new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }));
+  };
+  const flat = (mesh, x, z, rot = 0, y = .02) => { mesh.rotation.set(-Math.PI / 2, 0, rot); mesh.position.set(x, y, z); scene.add(mesh); return mesh; };
+  await document.fonts.load('64px "Ma Shan Zheng"').catch(() => {});
+  await document.fonts.load('64px "Permanent Marker"').catch(() => {});
+
+  /* ---------- the car: raycast vehicle ---------- */
+  const car = new THREE.Group();
+  {
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.25, .42, 2.3), mat(C.klein));
+    body.position.y = .12; car.add(body);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.05, .42, 1.1), mat(C.white));
+    cabin.position.set(0, .54, -.1); car.add(cabin);
+    const glass = mat(0x1d2b44, { roughness: .25 });
+    const ws = new THREE.Mesh(new THREE.BoxGeometry(.95, .3, .04), glass); ws.position.set(0, .56, .46); car.add(ws);
+    const rs = ws.clone(); rs.position.z = -.66; car.add(rs);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(.32, .44, 2.32), mat(C.red)); stripe.position.y = .121; car.add(stripe);
+    const num = label('11', { size: 120, color: '#ffd27a', font: '"Permanent Marker", sans-serif', w: 256, h: 160 });
+    num.scale.setScalar(.32); num.rotation.x = -Math.PI / 2; num.position.set(0, .762, -.1); car.add(num);
+    const lightM = mat(0xfff3c4, { emissive: 0xfff3c4, emissiveIntensity: .9 });
+    [-.42, .42].forEach(x => { const l = new THREE.Mesh(new THREE.BoxGeometry(.24, .12, .04), lightM); l.position.set(x, .2, 1.16); car.add(l); });
+    const tailM = mat(C.coral, { emissive: C.coral, emissiveIntensity: .4 });
+    [-.42, .42].forEach(x => { const l = new THREE.Mesh(new THREE.BoxGeometry(.24, .1, .04), tailM); l.position.set(x, .22, -1.16); car.add(l); });
+    shadowy(car); scene.add(car);
+  }
+  const chassis = new CANNON.Body({ mass: 150, material: propMat });
+  chassis.addShape(new CANNON.Box(new CANNON.Vec3(.62, .22, 1.15)), new CANNON.Vec3(0, .12, 0));
+  chassis.addShape(new CANNON.Box(new CANNON.Vec3(.52, .21, .55)), new CANNON.Vec3(0, .54, -.1));
+  chassis.angularDamping = .4; chassis.allowSleep = false;
+  const SPAWN = new CANNON.Vec3(0, 1.4, 4);
+  chassis.position.copy(SPAWN);
+  const vehicle = new CANNON.RaycastVehicle({ chassisBody: chassis, indexRightAxis: 0, indexUpAxis: 1, indexForwardAxis: 2 });
+  const GRIP = 3.2, wheelR = .34;
+  const wheelOpts = {
+    radius: wheelR, directionLocal: new CANNON.Vec3(0, -1, 0), axleLocal: new CANNON.Vec3(-1, 0, 0),
+    suspensionStiffness: 38, suspensionRestLength: .32, maxSuspensionTravel: .32, dampingRelaxation: 2.4, dampingCompression: 4.2,
+    frictionSlip: GRIP, rollInfluence: .04, maxSuspensionForce: 1e5, useCustomSlidingRotationalSpeed: true, customSlidingRotationalSpeed: -30,
+    chassisConnectionPointLocal: new CANNON.Vec3()
+  };
+  [[.62, .78], [-.62, .78], [.62, -.78], [-.62, -.78]].forEach(([x, z]) => {
+    wheelOpts.chassisConnectionPointLocal = new CANNON.Vec3(x, 0, z); vehicle.addWheel({ ...wheelOpts });
+  });
+  vehicle.addToWorld(world);
+  const wheelGeo = new THREE.CylinderGeometry(wheelR, wheelR, .28, 18); wheelGeo.rotateZ(Math.PI / 2);
+  const wheelMeshes = vehicle.wheelInfos.map(() => {
+    const g = new THREE.Group(), tyre = new THREE.Mesh(wheelGeo, mat(0x1b1f27)), hub = new THREE.Mesh(new THREE.CylinderGeometry(.15, .15, .3, 10).rotateZ(Math.PI / 2), mat(C.white));
+    g.add(tyre, hub); shadowy(g); scene.add(g); return g;
+  });
+
+  /* ---------- props ---------- */
+  // NJR letters, standing near the spawn, waiting to be knocked over
+  const font = await new FontLoader().loadAsync('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/fonts/helvetiker_bold.typeface.json').catch(() => null);
+  const letterBodies = [];
+  if (font) {
+    const cols = [C.klein, C.coral, C.klein]; let x = -3.3;
+    [...'NJR'].forEach((ch, i) => {
+      const geo = new TextGeometry(ch, { font, size: 1.9, depth: .55, curveSegments: 4, bevelEnabled: true, bevelThickness: .05, bevelSize: .04, bevelSegments: 2 });
+      geo.computeBoundingBox(); const bb = geo.boundingBox, sz = new THREE.Vector3(), mid = new THREE.Vector3();
+      bb.getSize(sz); bb.getCenter(mid); geo.translate(-mid.x, -mid.y, -mid.z);
+      const m = shadowy(new THREE.Mesh(geo, mat(cols[i])));
+      const b = new CANNON.Body({ mass: 5, material: propMat, shape: new CANNON.Box(new CANNON.Vec3(sz.x / 2, sz.y / 2, sz.z / 2)) });
+      b.position.set(x + sz.x / 2, sz.y / 2 + .01, -6); b.sleep(); x += sz.x + .35;
+      link(m, b); letterBodies.push([b, b.position.clone()]);
+    });
+  }
+  // a pyramid of crates
+  const crateGeo = new THREE.BoxGeometry(.9, .9, .9), crateMats = [mat(C.sand), mat(C.white), mat(C.coral)];
+  const crates = [];
+  for (let row = 0; row < 4; row++) for (let i = 0; i < 4 - row; i++) {
+    const m = shadowy(new THREE.Mesh(crateGeo, crateMats[(row + i) % 3]));
+    const b = new CANNON.Body({ mass: 2.2, material: propMat, shape: new CANNON.Box(new CANNON.Vec3(.45, .45, .45)) });
+    b.position.set(-14 + (i - (3 - row) / 2) * .95, .45 + row * .92, 10); b.sleep(); link(m, b); crates.push([b, b.position.clone()]);
+  }
+  // cones: a slalom beside the strip and a few scattered
+  const coneGeo = new THREE.ConeGeometry(.28, .8, 12), coneM = mat(C.coral), coneBand = mat(C.white);
+  const cone = (x, z) => {
+    const g = new THREE.Group(), c = new THREE.Mesh(coneGeo, coneM), band = new THREE.Mesh(new THREE.CylinderGeometry(.17, .2, .12, 12), coneBand), foot = new THREE.Mesh(new THREE.BoxGeometry(.6, .06, .6), coneM);
+    band.position.y = .04; foot.position.y = -.37; g.add(c, band, foot); shadowy(g);
+    const b = new CANNON.Body({ mass: .8, material: propMat });
+    b.addShape(new CANNON.Cylinder(.08, .28, .8, 8)); b.addShape(new CANNON.Box(new CANNON.Vec3(.3, .03, .3)), new CANNON.Vec3(0, -.37, 0));
+    b.position.set(x, .41, z); b.sleep(); link(g, b);
+  };
+  for (let i = 0; i < 7; i++) cone(-18 + i * 6, -19.5 + (i % 2) * 1.2);
+  [[9, 3], [10.2, 4.5], [8, 5.2], [-6, 16], [-7.4, 17]].forEach(([x, z]) => cone(x, z));
+
+  /* ---------- the 100 m strip: drive it and get timed against 11"78 ---------- */
+  const STRIP = { x0: -20, x1: 20, z: -24, w: 5 };
+  const strip = new THREE.Mesh(new THREE.PlaneGeometry(STRIP.x1 - STRIP.x0 + 8, STRIP.w), mat(C.track, { flatShading: false, roughness: .95 }));
+  flat(strip, 0, STRIP.z, 0, .015); strip.receiveShadow = true;
+  for (let k = 1; k < 4; k++) { const l = new THREE.Mesh(new THREE.PlaneGeometry(STRIP.x1 - STRIP.x0 + 8, .05), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .6 })); flat(l, 0, STRIP.z - STRIP.w / 2 + k * STRIP.w / 4, 0, .02); }
+  [STRIP.x0, STRIP.x1].forEach((x, i) => {
+    const cv = document.createElement('canvas'); cv.width = 32; cv.height = 256; const g = cv.getContext('2d');
+    for (let r = 0; r < 16; r++) for (let c = 0; c < 2; c++) { g.fillStyle = (r + c) % 2 ? '#111' : '#fff'; g.fillRect(c * 16, r * 16, 16, 16); }
+    const t = new THREE.CanvasTexture(cv); t.magFilter = THREE.NearestFilter;
+    flat(new THREE.Mesh(new THREE.PlaneGeometry(.6, STRIP.w), new THREE.MeshBasicMaterial({ map: t })), x, STRIP.z, 0, .025);
+    flat(label(i ? '终点' : '起点', { size: 72, color: '#ffffff' }), x + (i ? 2.2 : -2.2), STRIP.z, Math.PI / 2, .03).scale.setScalar(.7);
+  });
+  flat(label('100 米 · NJR 最好成绩 11"78', { size: 54, color: '#b0402c', w: 900 }), 0, STRIP.z + STRIP.w / 2 + 1.2, 0, .03);
+
+  /* ---------- football: a pitch, a goal and a ball ---------- */
+  const PITCH = { x: 20, z: 12, w: 14, h: 10 };
+  {
+    const lineM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .8 });
+    const turf = new THREE.Mesh(new THREE.PlaneGeometry(PITCH.w, PITCH.h), mat(0x9ed9a8, { flatShading: false, roughness: 1 }));
+    flat(turf, PITCH.x, PITCH.z, 0, .012).receiveShadow = true;
+    const ln = (w, h, x, z) => flat(new THREE.Mesh(new THREE.PlaneGeometry(w, h), lineM), PITCH.x + x, PITCH.z + z, 0, .02);
+    ln(PITCH.w, .08, 0, -PITCH.h / 2); ln(PITCH.w, .08, 0, PITCH.h / 2); ln(.08, PITCH.h, -PITCH.w / 2, 0); ln(.08, PITCH.h, PITCH.w / 2, 0); ln(.08, PITCH.h, 0, 0);
+    flat(new THREE.Mesh(new THREE.RingGeometry(1.4, 1.48, 40), lineM), PITCH.x, PITCH.z, 0, .02);
+  }
+  const GOAL = { x: PITCH.x + PITCH.w / 2, z: PITCH.z, w: 3.6, h: 1.6, d: 1.2 };
+  {
+    const postM = mat(C.white), g = new THREE.Group();
+    const bar = (w, h, d, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), postM); m.position.set(x, y, z); g.add(m);
+      const b = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)) }); b.position.set(GOAL.x + x, y, GOAL.z + z); world.addBody(b); };
+    bar(.12, GOAL.h, .12, 0, GOAL.h / 2, -GOAL.w / 2); bar(.12, GOAL.h, .12, 0, GOAL.h / 2, GOAL.w / 2); bar(.12, .12, GOAL.w + .12, 0, GOAL.h, 0);
+    bar(.06, GOAL.h, .06, GOAL.d, GOAL.h / 2, -GOAL.w / 2); bar(.06, GOAL.h, .06, GOAL.d, GOAL.h / 2, GOAL.w / 2);
+    const net = new THREE.Mesh(new THREE.BoxGeometry(GOAL.d, GOAL.h, GOAL.w), new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: .18, side: THREE.DoubleSide }));
+    net.position.set(GOAL.d / 2, GOAL.h / 2, 0); g.add(net);
+    const back = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(.05, GOAL.h / 2, GOAL.w / 2)) }); back.position.set(GOAL.x + GOAL.d, GOAL.h / 2, GOAL.z); world.addBody(back);
+    g.position.set(GOAL.x, 0, GOAL.z); shadowy(g); scene.add(g);
+  }
+  const ballTex = (() => {
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128; const g = cv.getContext('2d');
+    g.fillStyle = '#fdfcf7'; g.fillRect(0, 0, 256, 128); g.fillStyle = '#0b1f3a';
+    for (let i = 0; i < 10; i++) { g.beginPath(); const x = (i * 53) % 256, y = 20 + (i * 37) % 90; for (let k = 0; k < 5; k++) { const a = k / 5 * Math.PI * 2; g.lineTo(x + Math.cos(a) * 13, y + Math.sin(a) * 13); } g.fill(); }
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })();
+  const BALL0 = new CANNON.Vec3(PITCH.x - 1, .6, PITCH.z);
+  const ball = link(shadowy(new THREE.Mesh(new THREE.SphereGeometry(.45, 24, 16), new THREE.MeshStandardMaterial({ map: ballTex, roughness: .5 }))),
+    new CANNON.Body({ mass: .9, material: ballMat, shape: new CANNON.Sphere(.45), linearDamping: .25, angularDamping: .3 }));
+  ball.position.copy(BALL0);
+
+  /* ---------- pads that lead back into the site ---------- */
+  const pads = [
+    { id: 'work', name: '作品', hint: '看看 NJR 做过的东西', x: -14, z: -6, col: C.klein },
+    { id: 'music', name: '单曲循环', hint: '换一张专辑的颜色', x: 12, z: -6, col: C.coral },
+    { id: 'contact', name: '联系', hint: '加个好友', x: 0, z: 18, col: C.ink },
+    { id: 'exit', name: '回到主页', hint: '下车', x: -24, z: 4, col: 0x5c6f66 }
+  ];
+  const padR = 2.4;
+  pads.forEach(p => {
+    const ring = new THREE.Mesh(new THREE.RingGeometry(padR - .14, padR, 64), new THREE.MeshBasicMaterial({ color: p.col, transparent: true, opacity: .85 }));
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(padR - .14, 64), new THREE.MeshBasicMaterial({ color: p.col, transparent: true, opacity: .1 }));
+    flat(ring, p.x, p.z, 0, .03); flat(disc, p.x, p.z, 0, .028);
+    const t = flat(label(p.name, { size: 80, color: '#' + new THREE.Color(p.col).getHexString() }), p.x, p.z + padR + .9, 0, .03);
+    t.scale.setScalar(.75); Object.assign(p, { ring, disc });
+  });
+
+  /* ---------- a few trees and rocks, for scale ---------- */
+  const treeM = [mat(0x6fbf98), mat(0x4fa37f)], trunkM = mat(0x8a6a4f), rockM = mat(0xc7d6cf);
+  const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+  const clearOf = (x, z) => Math.max(Math.abs(x), Math.abs(z)) > 27 && !(Math.abs(z - STRIP.z) < 6 && Math.abs(x) < 28) && !(Math.abs(x - PITCH.x) < 11 && Math.abs(z - PITCH.z) < 9)
+    && pads.every(p => Math.hypot(x - p.x, z - p.z) > 5) && !(Math.abs(x + 14) < 4 && Math.abs(z - 10) < 4);
+  for (let n = 0; n < 140; n++) {
+    const x = (rnd() * 2 - 1) * (HALF - 3), z = (rnd() * 2 - 1) * (HALF - 3);
+    if (!clearOf(x, z)) continue;
+    if (rnd() < .7) {
+      const h = 1.1 + rnd() * .9, g = new THREE.Group();
+      const top = new THREE.Mesh(new THREE.IcosahedronGeometry(.55 + rnd() * .35, 0), treeM[n % 2]); top.position.y = h;
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(.12, .16, h, 6), trunkM); tr.position.y = h / 2;
+      g.add(top, tr); g.position.set(x, 0, z); g.rotation.y = rnd() * 6; shadowy(g); scene.add(g);
+      const b = new CANNON.Body({ mass: 0, shape: new CANNON.Cylinder(.2, .2, h, 6) }); b.position.set(x, h / 2, z); world.addBody(b);
+    } else {
+      const s = .4 + rnd() * .6, r = shadowy(new THREE.Mesh(new THREE.DodecahedronGeometry(s, 0), rockM));
+      r.position.set(x, s * .5, z); r.rotation.set(rnd() * 3, rnd() * 3, 0); scene.add(r);
+      const b = new CANNON.Body({ mass: 0, shape: new CANNON.Sphere(s * .85) }); b.position.set(x, s * .5, z); world.addBody(b);
+    }
+  }
+
+  /* ---------- dust puffs and skid marks ---------- */
+  const puffGeo = new THREE.IcosahedronGeometry(.18, 0), puffs = [];
+  const puff = (p, s = 1) => {
+    let o = puffs.find(q => q.life <= 0);
+    if (!o) { if (puffs.length > 120) return; o = { m: new THREE.Mesh(puffGeo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .7, depthWrite: false })), life: 0 }; scene.add(o.m); puffs.push(o); }
+    o.m.position.set(p.x + (Math.random() - .5) * .2, p.y + .05, p.z + (Math.random() - .5) * .2);
+    o.v = new THREE.Vector3((Math.random() - .5) * .6, .6 + Math.random() * .6, (Math.random() - .5) * .6); o.life = o.max = .6 + Math.random() * .4; o.s = s; o.m.visible = true;
+  };
+  const SKID = 400, skidGeo = new THREE.PlaneGeometry(.22, .5); skidGeo.rotateX(-Math.PI / 2);
+  const skids = new THREE.InstancedMesh(skidGeo, new THREE.MeshBasicMaterial({ color: 0x2d4a40, transparent: true, opacity: .22, depthWrite: false }), SKID);
+  skids.count = 0; scene.add(skids); let skidI = 0;
+  const skidAt = (p, yaw) => { const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, .022, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
+    skids.setMatrixAt(skidI, m); skidI = (skidI + 1) % SKID; skids.count = Math.min(skids.count + 1, SKID); skids.instanceMatrix.needsUpdate = true; };
+
+  /* ---------- HUD ---------- */
+  const $ = s => root.querySelector(s);
+  const toast = $('.g-toast'), prompt = $('.g-prompt'), timerEl = $('.g-timer');
+  let toastT = 0;
+  const say = (html, ms = 2200) => { toast.innerHTML = html; toast.classList.add('on'); toastT = ms / 1000; };
+
+  /* ---------- input ---------- */
+  const keys = new Set();
+  const onKey = e => {
+    const k = e.key.toLowerCase(), down = e.type === 'keydown';
+    if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
+    if (down) keys.add(k); else keys.delete(k);
+    if (down && k === 'r') reset();
+    if (down && k === 'enter' && activePad) activate(activePad);
+  };
+  addEventListener('keydown', onKey); addEventListener('keyup', onKey);
+  const touch = { x: 0, y: 0, brake: false, boost: false };
+  const stick = $('.g-stick'), knob = $('.g-knob');
+  let stickId = null, sc = { x: 0, y: 0 };
+  const stickMove = e => {
+    for (const t of e.changedTouches) if (t.identifier === stickId) {
+      let dx = t.clientX - sc.x, dy = t.clientY - sc.y; const l = Math.hypot(dx, dy), R = 46;
+      if (l > R) { dx *= R / l; dy *= R / l; }
+      knob.style.transform = `translate(${dx}px,${dy}px)`; touch.x = dx / R; touch.y = dy / R;
+    }
+  };
+  const stickEnd = e => { for (const t of e.changedTouches) if (t.identifier === stickId) { stickId = null; touch.x = touch.y = 0; knob.style.transform = ''; } };
+  stick.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0], r = stick.getBoundingClientRect(); stickId = t.identifier; sc = { x: r.left + r.width / 2, y: r.top + r.height / 2 }; stickMove(e); }, { passive: false });
+  stick.addEventListener('touchmove', e => { e.preventDefault(); stickMove(e); }, { passive: false });
+  stick.addEventListener('touchend', stickEnd); stick.addEventListener('touchcancel', stickEnd);
+  const hold = (sel, key) => { const el = $(sel); const on = v => e => { e.preventDefault(); touch[key] = v; el.classList.toggle('on', v); };
+    el.addEventListener('touchstart', on(true), { passive: false }); el.addEventListener('touchend', on(false)); el.addEventListener('touchcancel', on(false)); };
+  hold('.g-brake', 'brake'); hold('.g-boost', 'boost');
+  $('.g-reset').addEventListener('click', () => reset());
+  prompt.addEventListener('click', () => activePad && activate(activePad));
+  let zoom = 1;
+  const onWheel = e => { e.preventDefault(); zoom = THREE.MathUtils.clamp(zoom * (1 + e.deltaY * .001), .6, 1.7); };
+  canvas.addEventListener('wheel', onWheel, { passive: false });
+
+  /* ---------- engine sound: two detuned oscillators through a lowpass, pitched by speed ---------- */
+  let audio = null, muted = localStorage.getItem('njr-game-mute') === '1';
+  const muteBtn = $('.g-mute');
+  const setMute = m => { muted = m; localStorage.setItem('njr-game-mute', m ? '1' : '0'); muteBtn.textContent = m ? '声音：关' : '声音：开'; muteBtn.setAttribute('aria-pressed', !m); if (audio) audio.out.gain.setTargetAtTime(m ? 0 : .5, audio.ctx.currentTime, .05); };
+  try {
+    const ctx = new AudioContext(), out = ctx.createGain(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    lp.type = 'lowpass'; lp.frequency.value = 600; g.gain.value = .06; out.gain.value = muted ? 0 : .5;
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(); o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = 48; o2.frequency.value = 24.5;
+    o1.connect(lp); o2.connect(lp); lp.connect(g); g.connect(out); out.connect(ctx.destination); o1.start(); o2.start();
+    audio = { ctx, o1, o2, lp, g, out }; ctx.resume();
+  } catch (e) { audio = null; }
+  muteBtn.addEventListener('click', () => setMute(!muted)); setMute(muted);
+
+  /* ---------- game logic ---------- */
+  function reset(toSpawn = false) {
+    const p = toSpawn || chassis.position.y < -3 ? SPAWN : new CANNON.Vec3(chassis.position.x, 1.4, chassis.position.z);
+    const fwd = new CANNON.Vec3(); chassis.quaternion.vmult(new CANNON.Vec3(0, 0, 1), fwd);
+    chassis.position.copy(p); chassis.velocity.setZero(); chassis.angularVelocity.setZero();
+    chassis.quaternion.setFromEuler(0, toSpawn ? Math.PI : Math.atan2(fwd.x, fwd.z), 0);
+  }
+  reset(true);
+  let activePad = null, musicIdx = 0;
+  const albumKeys = hooks.albums ? Object.keys(hooks.albums) : [];
+  function activate(p) {
+    if (p.id === 'music' && albumKeys.length) {
+      const a = hooks.albums[albumKeys[musicIdx++ % albumKeys.length]];
+      const c = new THREE.Color(a.bg), lum = c.getHSL({}).l;
+      bgTarget.set(lum < .35 ? new THREE.Color(a.bg).lerp(new THREE.Color(C.mint), .55) : c);
+      say(`《${a.n}》<small>再按一次换下一张</small>`);
+      return;
+    }
+    hooks.onExit && hooks.onExit(p.id);
+  }
+  const bgTarget = new THREE.Color(C.mint), MINT = new THREE.Color(C.mint);
+  // the 100 m run
+  let run = null, best = Number(localStorage.getItem('njr-game-best')) || 0;
+  const fmt = t => t.toFixed(2).replace('.', '"');
+  // goal detection
+  let goalCool = 0, goals = 0;
+
+  /* ---------- resize ---------- */
+  const resize = () => { const w = root.clientWidth, h = root.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 52 : 36; camera.updateProjectionMatrix(); };
+  resize(); addEventListener('resize', resize);
+
+  /* ---------- loop ---------- */
+  const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmpV = new THREE.Vector3(), up = new CANNON.Vec3(), fwdV = new CANNON.Vec3();
+  let steer = 0, last = performance.now(), flipT = 0, raf = 0, firstFrame = true, puffAcc = 0, skidAcc = 0;
+  const loop = now => {
+    raf = requestAnimationFrame(loop);
+    const dt = Math.min((now - last) / 1000, 1 / 20); last = now;
+
+    // controls → forces
+    const kUp = keys.has('w') || keys.has('arrowup') || touch.y < -.25, kDown = keys.has('s') || keys.has('arrowdown') || touch.y > .35;
+    const kL = keys.has('a') || keys.has('arrowleft'), kR = keys.has('d') || keys.has('arrowright');
+    const hand = keys.has(' ') || touch.brake, boost = keys.has('shift') || touch.boost;
+    chassis.quaternion.vmult(new CANNON.Vec3(0, 0, 1), fwdV);
+    const speed = chassis.velocity.dot(fwdV);   // signed, forward > 0
+    const absV = Math.abs(speed);
+    const steerIn = touch.x ? -touch.x : (kL ? 1 : 0) - (kR ? 1 : 0);
+    const maxSteer = THREE.MathUtils.lerp(.62, .26, Math.min(absV / 22, 1));
+    steer += (steerIn * maxSteer - steer) * (1 - Math.exp(-dt * 10));
+    vehicle.setSteeringValue(steer, 0); vehicle.setSteeringValue(steer, 1);
+    const topV = boost ? 24 : 15;
+    let force = 0;
+    if (kUp) force = absV < topV || speed < 0 ? (boost ? 1150 : 760) : 0;
+    else if (kDown) force = speed > 1 ? 0 : -520;
+    const braking = kDown && speed > 1;
+    for (let i = 0; i < 4; i++) { vehicle.applyEngineForce(-(i >= 2 ? force : force * .35), i); /* positive force pushes towards local -z */ vehicle.setBrake(braking ? 9 : (!kUp && !kDown ? .9 : 0), i); }
+    if (hand) { vehicle.setBrake(5, 2); vehicle.setBrake(5, 3); }
+    vehicle.wheelInfos[2].frictionSlip = vehicle.wheelInfos[3].frictionSlip = hand ? .55 : GRIP;
+
+    world.step(1 / 60, dt, 4);
+
+    // sync meshes
+    car.position.copy(chassis.position); car.quaternion.copy(chassis.quaternion);
+    for (let i = 0; i < 4; i++) { vehicle.updateWheelTransform(i); const t = vehicle.wheelInfos[i].worldTransform; wheelMeshes[i].position.copy(t.position); wheelMeshes[i].quaternion.copy(t.quaternion); }
+    for (const [m, b] of dynamic) { m.position.copy(b.position); m.quaternion.copy(b.quaternion); }
+
+    // dust and skids where the tyres slide
+    const sliding = vehicle.wheelInfos.some((w, i) => i >= 2 && w.raycastResult.hasHit && w.skidInfo < .7);
+    const onGround = vehicle.wheelInfos.filter(w => w.raycastResult.hasHit).length >= 3;
+    if (onGround && (sliding || (kUp && absV < 4) || (boost && kUp))) {
+      puffAcc += dt * (sliding ? 40 : 18);
+      while (puffAcc > 1) { puffAcc--; const w = vehicle.wheelInfos[2 + (Math.random() < .5 ? 0 : 1)]; puff(w.raycastResult.hitPointWorld); }
+    }
+    if (onGround && sliding && absV > 3) { skidAcc += absV * dt; if (skidAcc > .35) { skidAcc = 0; const yaw = Math.atan2(fwdV.x, fwdV.z); for (const i of [2, 3]) { const w = vehicle.wheelInfos[i]; if (w.raycastResult.hasHit) skidAt(w.raycastResult.hitPointWorld, yaw); } } }
+    for (const o of puffs) if (o.life > 0) {
+      o.life -= dt; o.m.position.addScaledVector(o.v, dt); o.v.multiplyScalar(1 - dt * 2);
+      const k = 1 - o.life / o.max; o.m.scale.setScalar(o.s * (.6 + k * 2.2)); o.m.material.opacity = .55 * (1 - k);
+      if (o.life <= 0) o.m.visible = false;
+    }
+
+    // upside down for a moment → flip back; fell off → respawn
+    chassis.quaternion.vmult(new CANNON.Vec3(0, 1, 0), up);
+    if (up.y < .3 && absV < 2) { flipT += dt; if (flipT > 1.4) { flipT = 0; reset(); } } else flipT = 0;
+    if (chassis.position.y < -5) reset(true);
+
+    // pads
+    let near = null;
+    for (const p of pads) { const d = Math.hypot(chassis.position.x - p.x, chassis.position.z - p.z), on = d < padR;
+      p.ring.material.opacity += ((on ? 1 : .55) - p.ring.material.opacity) * (1 - Math.exp(-dt * 10));
+      p.disc.material.opacity += ((on ? .32 : .08) - p.disc.material.opacity) * (1 - Math.exp(-dt * 10));
+      if (on) near = p; }
+    if (near !== activePad) {
+      activePad = near;
+      prompt.classList.toggle('on', !!near);
+      if (near) prompt.innerHTML = `<b>${near.name}</b><span>${near.hint}</span><kbd>Enter</kbd>`;
+    }
+
+    // the 100 m strip
+    const inLane = Math.abs(chassis.position.z - STRIP.z) < STRIP.w / 2 + .6, cx = chassis.position.x;
+    if (!run && inLane && cx > STRIP.x0 && cx < STRIP.x0 + 1.5 && chassis.velocity.x > 0) { run = { t: 0 }; timerEl.classList.add('on'); }
+    if (run) {
+      run.t += dt; timerEl.textContent = fmt(run.t);
+      if (!inLane || cx < STRIP.x0 - 2) { run = null; timerEl.classList.remove('on'); say('出了跑道，这次不算'); }
+      else if (cx >= STRIP.x1) {
+        const t = run.t; run = null; setTimeout(() => timerEl.classList.remove('on'), 2400);
+        const pb = !best || t < best; if (pb) { best = t; localStorage.setItem('njr-game-best', t); }
+        say(`${fmt(t)}${pb ? ' · 新纪录' : ''}<small>NJR 本人跑 100 米：11"78</small>`, 3600);
+      }
+    }
+
+    // goal
+    goalCool -= dt;
+    const bp = ball.position;
+    if (goalCool <= 0 && bp.x > GOAL.x + .15 && bp.x < GOAL.x + GOAL.d && Math.abs(bp.z - GOAL.z) < GOAL.w / 2 && bp.y < GOAL.h) {
+      goals++; goalCool = 3; say(`进球！<small>第 ${goals} 个</small>`);
+      for (let i = 0; i < 24; i++) puff(new THREE.Vector3(GOAL.x + .4, .5 + Math.random(), GOAL.z + (Math.random() - .5) * GOAL.w), 1.4);
+      setTimeout(() => { ball.position.copy(BALL0); ball.velocity.setZero(); ball.angularVelocity.setZero(); }, 1600);
+    }
+    if (bp.y < -3 || Math.abs(bp.x) > HALF + 2 || Math.abs(bp.z) > HALF + 2) { ball.position.copy(BALL0); ball.velocity.setZero(); }
+
+    // engine note
+    if (audio) {
+      const rpm = Math.min(absV / 24, 1), t = audio.ctx.currentTime;
+      audio.o1.frequency.setTargetAtTime(48 + rpm * 110 + (kUp ? 12 : 0), t, .08);
+      audio.o2.frequency.setTargetAtTime(24.5 + rpm * 55, t, .08);
+      audio.lp.frequency.setTargetAtTime(380 + rpm * 1400 + (kUp ? 300 : 0), t, .1);
+      audio.g.gain.setTargetAtTime(.035 + rpm * .05 + (kUp ? .02 : 0), t, .1);
+    }
+
+    // camera: fixed angle, follows with lag and leads a little in the direction of travel
+    const lead = tmpV.set(chassis.velocity.x, 0, chassis.velocity.z).multiplyScalar(.28).clampLength(0, 5);
+    const target = new THREE.Vector3(chassis.position.x, 0, chassis.position.z).add(lead);
+    const off = new THREE.Vector3(9, 13, 11).multiplyScalar(zoom * (camera.aspect < 1 ? 1.25 : 1));
+    if (firstFrame) { camLook.copy(target); camPos.copy(target).add(off); firstFrame = false; }
+    camLook.lerp(target, 1 - Math.exp(-dt * 4)); camPos.lerp(tmpV.copy(target).add(off), 1 - Math.exp(-dt * 3.2));
+    camera.position.copy(camPos); camera.lookAt(camLook);
+    sun.position.set(camLook.x + 12, 24, camLook.z + 6); sun.target.position.copy(camLook);
+
+    // colour drift (music pad)
+    bgCol.lerp(bgTarget, 1 - Math.exp(-dt * 3));   // the ground texture is mint, so tint it by bg / mint
+    groundMesh.material.color.setRGB(Math.min(1, bgCol.r / MINT.r), Math.min(1, bgCol.g / MINT.g), Math.min(1, bgCol.b / MINT.b));
+
+    if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.classList.remove('on'); }
+    renderer.render(scene, camera);
+  };
+  raf = requestAnimationFrame(loop);
+  say('WASD 或方向键开车<small>空格漂移 · Shift 加速 · R 复位</small>', 3200);
+
+  /* ---------- teardown ---------- */
+  return function stop() {
+    cancelAnimationFrame(raf);
+    removeEventListener('keydown', onKey); removeEventListener('keyup', onKey); removeEventListener('resize', resize);
+    canvas.removeEventListener('wheel', onWheel);
+    if (audio) audio.ctx.close();
+    scene.traverse(o => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.map && x.map.dispose(); x.dispose(); }); });
+    renderer.dispose();
+  };
+}
