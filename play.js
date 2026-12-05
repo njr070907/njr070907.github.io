@@ -93,25 +93,44 @@ export async function start(root, hooks = {}) {
   /* ---------- the car: raycast vehicle ---------- */
   const car = new THREE.Group();
   {
+    // front = +z. The cabin sits back, the hood is long, the nose has a grille, bumper and bright lamps throwing
+    // two beams on the ground; the tail has a wing and red lamps. The car reads its direction at a glance.
     const body = new THREE.Mesh(new THREE.BoxGeometry(1.25, .42, 2.3), mat(C.klein));
     body.position.y = .12; car.add(body);
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.05, .42, 1.1), mat(C.white));
-    cabin.position.set(0, .54, -.1); car.add(cabin);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.15, .08, .9), mat(C.klein)); hood.position.set(0, .35, .62); hood.rotation.x = .1; car.add(hood);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.05, .42, 1), mat(C.white));
+    cabin.position.set(0, .54, -.32); car.add(cabin);
     const glass = mat(0x1d2b44, { roughness: .25 });
-    const ws = new THREE.Mesh(new THREE.BoxGeometry(.95, .3, .04), glass); ws.position.set(0, .56, .46); car.add(ws);
-    const rs = ws.clone(); rs.position.z = -.66; car.add(rs);
+    const ws = new THREE.Mesh(new THREE.BoxGeometry(.95, .34, .05), glass); ws.position.set(0, .56, .19); ws.rotation.x = -.35; car.add(ws);
+    const rs = new THREE.Mesh(new THREE.BoxGeometry(.9, .26, .04), glass); rs.position.set(0, .58, -.83); car.add(rs);
     const stripe = new THREE.Mesh(new THREE.BoxGeometry(.32, .44, 2.32), mat(C.red)); stripe.position.y = .121; car.add(stripe);
     const num = label('11', { size: 120, color: '#ffd27a', font: '"Permanent Marker", sans-serif', w: 256, h: 160 });
-    num.scale.setScalar(.32); num.rotation.x = -Math.PI / 2; num.position.set(0, .762, -.1); car.add(num);
-    const lightM = mat(0xfff3c4, { emissive: 0xfff3c4, emissiveIntensity: .9 });
-    [-.42, .42].forEach(x => { const l = new THREE.Mesh(new THREE.BoxGeometry(.24, .12, .04), lightM); l.position.set(x, .2, 1.16); car.add(l); });
-    const tailM = mat(C.coral, { emissive: C.coral, emissiveIntensity: .4 });
-    [-.42, .42].forEach(x => { const l = new THREE.Mesh(new THREE.BoxGeometry(.24, .1, .04), tailM); l.position.set(x, .22, -1.16); car.add(l); });
-    shadowy(car); scene.add(car);
+    num.scale.setScalar(.32); num.rotation.x = -Math.PI / 2; num.position.set(0, .762, -.32); car.add(num);
+    const dark = mat(0x1b1f27);
+    const bumper = new THREE.Mesh(new THREE.BoxGeometry(1.32, .16, .16), dark); bumper.position.set(0, -.02, 1.18); car.add(bumper);
+    const grille = new THREE.Mesh(new THREE.BoxGeometry(.5, .16, .04), dark); grille.position.set(0, .2, 1.16); car.add(grille);
+    const lightM = mat(0xfff6d0, { emissive: 0xfff3c4, emissiveIntensity: 1.6 });
+    [-.44, .44].forEach(x => { const l = new THREE.Mesh(new THREE.BoxGeometry(.3, .16, .06), lightM); l.position.set(x, .2, 1.16); car.add(l); });
+    const tailM = mat(0xe0213a, { emissive: 0xe0213a, emissiveIntensity: .8 });
+    [-.44, .44].forEach(x => { const l = new THREE.Mesh(new THREE.BoxGeometry(.3, .1, .05), tailM); l.position.set(x, .24, -1.16); car.add(l); });
+    const rbump = new THREE.Mesh(new THREE.BoxGeometry(1.3, .12, .12), dark); rbump.position.set(0, -.02, -1.16); car.add(rbump);
+    const wingM = mat(C.coral);
+    const wing = new THREE.Mesh(new THREE.BoxGeometry(1.3, .06, .34), wingM); wing.position.set(0, .66, -1.0); wing.rotation.x = -.12; car.add(wing);
+    [-.42, .42].forEach(x => { const p = new THREE.Mesh(new THREE.BoxGeometry(.06, .3, .1), wingM); p.position.set(x, .48, -1.0); car.add(p); });
+    // headlight beams painted on the ground in front of the car
+    const beamTex = (() => {
+      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 256; const g = cv.getContext('2d');
+      const lin = g.createLinearGradient(0, 256, 0, 0); lin.addColorStop(0, 'rgba(255,246,200,.85)'); lin.addColorStop(1, 'rgba(255,246,200,0)');
+      g.fillStyle = lin; g.beginPath(); g.moveTo(52, 256); g.lineTo(76, 256); g.lineTo(128, 0); g.lineTo(0, 0); g.closePath(); g.fill();
+      return new THREE.CanvasTexture(cv);
+    })();
+    const beamM = new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .55 });
+    [-.44, .44].forEach(x => { const b = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 3.2), beamM); b.rotation.x = -Math.PI / 2; b.position.set(x, -.5, 2.75); b.renderOrder = 2; car.add(b); car.userData.beams = (car.userData.beams || []).concat(b); });
+    shadowy(car); car.userData.beams.forEach(b => { b.castShadow = b.receiveShadow = false; }); scene.add(car);
   }
   const chassis = new CANNON.Body({ mass: 150, material: propMat });
   chassis.addShape(new CANNON.Box(new CANNON.Vec3(.62, .22, 1.15)), new CANNON.Vec3(0, .12, 0));
-  chassis.addShape(new CANNON.Box(new CANNON.Vec3(.52, .21, .55)), new CANNON.Vec3(0, .54, -.1));
+  chassis.addShape(new CANNON.Box(new CANNON.Vec3(.52, .21, .5)), new CANNON.Vec3(0, .54, -.32));
   chassis.angularDamping = .4; chassis.allowSleep = false;
   const SPAWN = new CANNON.Vec3(0, 1.4, 4);
   chassis.position.copy(SPAWN);
@@ -232,6 +251,80 @@ export async function start(root, hooks = {}) {
     t.scale.setScalar(.75); Object.assign(p, { ring, disc });
   });
 
+  /* ---------- map: a minimap in the corner, a full map on M / tap, both drawn from the camera's angle ---------- */
+  const spots = [
+    ...pads.map(p => ({ name: p.name, x: p.x, z: p.z, col: p.col, go: [p.x, p.z, Math.PI] })),
+    { name: '100 米跑道', x: 0, z: STRIP.z, col: C.track, go: [STRIP.x0 - 3, STRIP.z, Math.PI / 2] },
+    { name: '球场', x: PITCH.x, z: PITCH.z, col: 0x3f9a5a, go: [PITCH.x - 5, PITCH.z, Math.PI / 2] },
+    { name: 'NJR', x: 0, z: -6, col: C.klein, go: [0, 1, Math.PI] },
+    { name: '箱子堆', x: -14, z: 10, col: 0xc98f4a, go: [-14, 4, 0] }
+  ];
+  const fl = Math.hypot(9, 11), F = { x: -9 / fl, z: -11 / fl }, Rt = { x: 11 / fl, z: -9 / fl };   // camera forward / right on the ground
+  const proj = (x, z) => [x * Rt.x + z * Rt.z, -(x * F.x + z * F.z)];
+  const hex = c => '#' + new THREE.Color(c).getHexString();
+  const bigFit = (() => {
+    const pts = [...spots.map(s => [s.x, s.z]), [STRIP.x0 - 4, STRIP.z - 3], [STRIP.x1 + 4, STRIP.z + 3], [STRIP.x0 - 4, STRIP.z + 3], [STRIP.x1 + 4, STRIP.z - 3],
+      [PITCH.x + PITCH.w / 2 + 2, PITCH.z + PITCH.h / 2], [PITCH.x + PITCH.w / 2 + 2, PITCH.z - PITCH.h / 2]].map(([x, z]) => proj(x, z));
+    const us = pts.map(p => p[0]), vs = pts.map(p => p[1]), c = [(Math.min(...us) + Math.max(...us)) / 2, (Math.min(...vs) + Math.max(...vs)) / 2];
+    return { c, ext: Math.max(Math.max(...us) - Math.min(...us), Math.max(...vs) - Math.min(...vs)) / 2 + 4 };
+  })();
+  const mini = document.createElement('canvas'); mini.className = 'g-mini'; mini.title = '地图（M）'; mini.setAttribute('role', 'button'); mini.setAttribute('aria-label', '打开地图');
+  const mapEl = document.createElement('div'); mapEl.className = 'g-map';
+  mapEl.innerHTML = '<div class="g-map-in"><span class="g-map-t">地图</span><canvas></canvas><p>点一下点位，直接开过去<span class="g-map-k"> · M / Esc 关闭</span></p></div>';
+  root.append(mini, mapEl);
+  const bigCv = mapEl.querySelector('canvas');
+  let mapOpen = false, bigSize = 0, bigHits = [];
+  const sizeCanvas = (cv, css) => { const dpr = Math.min(devicePixelRatio, 2); cv.width = cv.height = Math.round(css * dpr); cv.style.width = cv.style.height = css + 'px'; return dpr; };
+  const drawMap = (cv, css, big) => {
+    const g = cv.getContext('2d'), dpr = cv.width / css, R = css / 2, k = big ? R * .88 / bigFit.ext : R / 30;
+    const [ou, ov] = big ? bigFit.c : proj(chassis.position.x, chassis.position.z);   // the minimap follows the car; the big map frames the playable area
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, css, css);
+    const P = (x, z) => { const [u, v] = proj(x, z); return [R + (u - ou) * k, R + (v - ov) * k]; };
+    const poly = (pts, fill, stroke) => { g.beginPath(); pts.forEach(([x, z], i) => { const [a, b] = P(x, z); i ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); } };
+    g.save(); g.beginPath(); if (big) g.roundRect(1, 1, css - 2, css - 2, 22); else g.arc(R, R, R - 1, 0, Math.PI * 2); g.clip();
+    if (big) { g.fillStyle = 'rgba(11,31,58,.06)'; g.fillRect(0, 0, css, css); }
+    poly([[-HALF, -HALF], [HALF, -HALF], [HALF, HALF], [-HALF, HALF]], hex(bgCol), 'rgba(11,31,58,.25)');
+    poly([[STRIP.x0 - 4, STRIP.z - STRIP.w / 2], [STRIP.x1 + 4, STRIP.z - STRIP.w / 2], [STRIP.x1 + 4, STRIP.z + STRIP.w / 2], [STRIP.x0 - 4, STRIP.z + STRIP.w / 2]], hex(C.track));
+    poly([[PITCH.x - PITCH.w / 2, PITCH.z - PITCH.h / 2], [PITCH.x + PITCH.w / 2, PITCH.z - PITCH.h / 2], [PITCH.x + PITCH.w / 2, PITCH.z + PITCH.h / 2], [PITCH.x - PITCH.w / 2, PITCH.z + PITCH.h / 2]], '#9ed9a8');
+    if (big) bigHits = [];
+    for (const s of spots) {
+      const [a, b] = P(s.x, s.z), r = big ? 7 : 4.5;
+      g.beginPath(); g.arc(a, b, r + (big ? 2.5 : 1.5), 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
+      g.beginPath(); g.arc(a, b, r, 0, Math.PI * 2); g.fillStyle = hex(s.col); g.fill();
+      if (big) {
+        g.font = '17px "Ma Shan Zheng", serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
+        g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,.9)'; g.strokeText(s.name, a, b - 12); g.fillStyle = '#0b1f3a'; g.fillText(s.name, a, b - 12);
+        bigHits.push([a, b, s]);
+      }
+    }
+    // the car: an arrow pointing where the nose points
+    const fw = new CANNON.Vec3(); chassis.quaternion.vmult(new CANNON.Vec3(0, 0, 1), fw);
+    const [cx, cy] = P(chassis.position.x, chassis.position.z), [du, dv] = proj(fw.x, fw.z), ang = Math.atan2(dv, du), s = big ? 11 : 7;
+    g.save(); g.translate(cx, cy); g.rotate(ang);
+    g.beginPath(); g.moveTo(s, 0); g.lineTo(-s * .7, s * .62); g.lineTo(-s * .35, 0); g.lineTo(-s * .7, -s * .62); g.closePath();
+    g.fillStyle = hex(C.coral); g.strokeStyle = '#fff'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke(); g.fill(); g.restore();
+    g.restore(); g.beginPath(); if (big) g.roundRect(1, 1, css - 2, css - 2, 22); else g.arc(R, R, R - 1, 0, Math.PI * 2); g.strokeStyle = 'rgba(11,31,58,.18)'; g.lineWidth = 1; g.stroke();
+  };
+  let miniSize = 0;
+  const layoutMaps = () => {
+    miniSize = root.clientWidth < 600 ? 108 : 148; sizeCanvas(mini, miniSize);
+    bigSize = Math.round(Math.min(560, root.clientWidth * .88, root.clientHeight * .7)); sizeCanvas(bigCv, bigSize);
+  };
+  layoutMaps();
+  const setMap = open => { mapOpen = open; root.classList.toggle('map-open', open); keys.clear(); if (open) drawMap(bigCv, bigSize, true); };
+  mini.addEventListener('click', () => setMap(true));
+  mapEl.addEventListener('click', e => {
+    if (e.target !== bigCv) { setMap(false); return; }
+    const r = bigCv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    let best = null, bd = 26;
+    for (const [a, b, s] of bigHits) { const d = Math.hypot(a - x, b - y); if (d < bd) { bd = d; best = s; } }
+    if (best) { teleport(...best.go); setMap(false); say(best.name); }
+  });
+  function teleport(x, z, yaw) {
+    chassis.position.set(x, 1.2, z); chassis.velocity.setZero(); chassis.angularVelocity.setZero();
+    chassis.quaternion.setFromEuler(0, yaw, 0); firstFrame = true;
+  }
+
   /* ---------- a few trees and rocks, for scale ---------- */
   const treeM = [mat(0x6fbf98), mat(0x4fa37f)], trunkM = mat(0x8a6a4f), rockM = mat(0xc7d6cf);
   const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
@@ -279,6 +372,9 @@ export async function start(root, hooks = {}) {
     const k = e.key.toLowerCase(), down = e.type === 'keydown';
     if (['arrowup', 'arrowdown', 'arrowleft', 'arrowright', ' '].includes(k)) e.preventDefault();
     if (down) keys.add(k); else keys.delete(k);
+    if (down && k === 'm') { setMap(!mapOpen); return; }
+    if (down && k === 'escape' && mapOpen) { setMap(false); return; }
+    if (mapOpen) { keys.clear(); return; }
     if (down && k === 'r') reset();
     if (down && k === 'enter' && activePad) activate(activePad);
   };
@@ -347,7 +443,7 @@ export async function start(root, hooks = {}) {
   let goalCool = 0, goals = 0;
 
   /* ---------- resize ---------- */
-  const resize = () => { const w = root.clientWidth, h = root.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 52 : 36; camera.updateProjectionMatrix(); };
+  const resize = () => { const w = root.clientWidth, h = root.clientHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.fov = w < h ? 52 : 36; camera.updateProjectionMatrix(); if (typeof layoutMaps === 'function' && miniSize) layoutMaps(); };
   resize(); addEventListener('resize', resize);
 
   /* ---------- loop ---------- */
@@ -461,6 +557,7 @@ export async function start(root, hooks = {}) {
     groundMesh.material.color.setRGB(Math.min(1, bgCol.r / MINT.r), Math.min(1, bgCol.g / MINT.g), Math.min(1, bgCol.b / MINT.b));
 
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.classList.remove('on'); }
+    drawMap(mini, miniSize, false); if (mapOpen) drawMap(bigCv, bigSize, true);
     renderer.render(scene, camera);
   };
   raf = requestAnimationFrame(loop);
@@ -473,6 +570,6 @@ export async function start(root, hooks = {}) {
     canvas.removeEventListener('wheel', onWheel);
     if (audio) audio.ctx.close();
     scene.traverse(o => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.map && x.map.dispose(); x.dispose(); }); });
-    renderer.dispose();
+    renderer.dispose(); mini.remove(); mapEl.remove(); root.classList.remove('map-open');
   };
 }

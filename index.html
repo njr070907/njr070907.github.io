@@ -285,7 +285,7 @@ footer{display:flex;flex-wrap:wrap;justify-content:space-between;gap:16px;paddin
 .game,.game button{cursor:auto}
 .game button{appearance:none;font:inherit;color:inherit;cursor:pointer}
 html.game-open .cursor{display:none}
-.game canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.game>canvas:not(.g-mini){position:absolute;inset:0;width:100%;height:100%;display:block}
 .g-top{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:16px clamp(14px,2.4vw,28px);pointer-events:none}
 .g-top>*{pointer-events:auto}
 .g-title{font-size:15px;letter-spacing:-.13em;font-family:"OpenDyslexic",sans-serif}.g-title b{font-family:"Permanent Marker",cursive;font-weight:400;letter-spacing:0;font-size:20px}
@@ -301,12 +301,22 @@ html.game-open .cursor{display:none}
 .g-prompt.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 .g-prompt b{font-family:"Ma Shan Zheng",serif;font-weight:400;font-size:22px}.g-prompt span{font-size:13px;opacity:.7}
 .g-prompt kbd{font:inherit;font-size:12px;background:rgba(255,255,255,.14);border-radius:999px;padding:5px 11px}
+.game .g-mini{position:absolute;display:block;right:clamp(14px,2.4vw,28px);top:68px;border-radius:50%;cursor:pointer;background:rgba(255,255,255,.4);backdrop-filter:blur(6px);box-shadow:0 14px 34px -18px rgba(11,31,58,.55);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
+.g-mini:hover{transform:scale(1.04)}
+.g-map{position:absolute;inset:0;display:grid;place-items:center;background:rgba(216,243,232,.6);backdrop-filter:blur(10px);opacity:0;pointer-events:none;transition:opacity .3s}
+.map-open .g-map{opacity:1;pointer-events:auto}
+.map-open .g-mini,.map-open .g-prompt,.map-open .g-touch{visibility:hidden}
+.g-map-in{display:flex;flex-direction:column;align-items:center;gap:10px;transform:translateY(10px);transition:transform .45s cubic-bezier(.2,.8,.2,1)}
+.map-open .g-map-in{transform:none}
+.g-map-t{font-family:"Ma Shan Zheng",serif;font-size:30px}
+.g-map canvas{cursor:pointer}
+.g-map p{margin:0;font-size:13px;opacity:.65}
 .g-help{position:absolute;left:clamp(14px,2.4vw,28px);bottom:18px;font-size:12px;opacity:.6;pointer-events:none}
 .g-touch{display:none}
 .g-load{position:absolute;inset:0;display:grid;place-items:center;font-family:"Ma Shan Zheng",serif;font-size:26px;background:#d8f3e8;transition:opacity .6s;pointer-events:none;opacity:0}
 .game.loading .g-load{opacity:1}
 @media (hover:none),(pointer:coarse){
-  .g-help{display:none}.g-prompt kbd{display:none}
+  .g-help{display:none}.g-prompt kbd{display:none}.g-map-k{display:none}
   .g-touch{display:block}
   .g-stick{position:absolute;left:22px;bottom:calc(26px + env(safe-area-inset-bottom));width:124px;height:124px;border-radius:50%;background:rgba(255,255,255,.4);border:1px solid rgba(11,31,58,.14);backdrop-filter:blur(6px);display:grid;place-items:center}
   .g-knob{width:54px;height:54px;border-radius:50%;background:#002fa7;box-shadow:0 8px 20px -8px rgba(0,47,167,.7)}
@@ -478,7 +488,7 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
   <div class="g-timer" aria-live="polite"></div>
   <div class="g-toast" aria-live="polite"></div>
   <button class="g-prompt"></button>
-  <div class="g-help">WASD / 方向键 开车 · 空格 漂移 · Shift 加速 · R 复位 · 滚轮 缩放 · Esc 下车</div>
+  <div class="g-help">WASD / 方向键 开车 · 空格 漂移 · Shift 加速 · R 复位 · M 地图 · 滚轮 缩放 · Esc 下车</div>
   <div class="g-touch"><div class="g-stick"><div class="g-knob"></div></div><div class="g-btns"><button class="g-reset">复位</button><button class="g-brake">漂移</button><button class="g-boost">加速</button></div></div>
   <div class="g-load">正在把车开出来…</div>
 </div>
@@ -734,7 +744,7 @@ function closeGame(to) {
 }
 $('playBtn').addEventListener('click', openGame);
 gameEl.querySelector('.g-close').addEventListener('click', () => closeGame());
-addEventListener('keydown', e => { if (e.key === 'Escape' && stopGame) closeGame(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && stopGame && !gameEl.classList.contains('map-open')) closeGame(); });
 caseEl.addEventListener('scroll', updateHoverSoon, { passive: true });
 function updateHoverSoon() { if (typeof updateHover === 'function') updateHover(); }
 addEventListener('njr:intro-done', () => { const i = caseFromHash(); if (i >= 0) setTimeout(() => openCase(i, null, false), 600); });
