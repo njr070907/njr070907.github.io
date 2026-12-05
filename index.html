@@ -86,7 +86,7 @@ nav .logo{font-weight:500}
 @media (max-width:720px){.about{grid-template-columns:1fr}}
 
 /* work */
-.work h2,.play h2{margin:0;font-size:clamp(48px,8vw,128px)}
+.work h2,.play h2,.music h2{margin:0;font-size:clamp(48px,8vw,128px)}
 .work .head{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:40px}
 .rows{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .rows li{border-bottom:1px solid var(--line)}
@@ -98,6 +98,27 @@ nav .logo{font-weight:500}
 .preview{position:fixed;left:0;top:0;z-index:15;width:min(340px,38vw);aspect-ratio:4/3;pointer-events:none;border-radius:6px;overflow:hidden;transform:translate(-50%,-50%) scale(0);will-change:transform}
 .preview img{width:100%;height:100%;object-fit:cover;object-position:50% 0;display:block;position:absolute;inset:0;transition:opacity .35s}
 @media (max-width:720px){.rows a{grid-template-columns:1fr auto}.rows .pd{display:none}.preview{display:none}}
+
+/* on repeat: pick a song, the whole site takes that artist's colours */
+.music .head{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:40px}
+.music .now{font-size:13px;color:var(--dim);text-align:right}
+.music .now b{font-weight:400;color:var(--accent)}
+.artists{columns:3;column-gap:clamp(24px,3.6vw,60px)}
+.artist{break-inside:avoid;margin-bottom:56px}
+.artist h3{margin:0 0 14px;font-size:clamp(32px,3.4vw,52px);display:flex;align-items:baseline;gap:12px}
+.artist h3 small{font:12px var(--en),"PingFang SC",sans-serif;color:var(--dim)}
+.artist ol{list-style:none;margin:0;padding:0;border-bottom:1px solid var(--line)}
+.song{appearance:none;border:0;background:none;color:inherit;font:inherit;text-align:left;width:100%;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;column-gap:12px;padding:11px 0;border-top:1px solid var(--line)}
+.song .no{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums;width:1.6em}
+.song .tt{font-size:clamp(19px,1.6vw,24px);line-height:1.3;transition:transform .5s var(--ease),color .4s}
+.song .al{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);white-space:nowrap}
+.song .al i{display:inline-block;width:18px;height:18px;border-radius:50%;flex:none;box-shadow:0 0 0 1px var(--line);background:linear-gradient(135deg,var(--b) 50%,var(--a) 50%)}
+.song:hover .tt,.song:focus-visible .tt{transform:translateX(8px)}
+.song:focus-visible{outline:none}
+.song .tt .en{font-size:.8em}.song .al .en{font-size:1em}
+.song[aria-pressed="true"] .tt,.song[aria-pressed="true"] .no{color:var(--accent)}
+@media (max-width:1000px){.artists{columns:2}}
+@media (max-width:720px){.artists{columns:1}.artist{margin-bottom:40px}.music .head{flex-direction:column;align-items:flex-start;gap:10px;margin-bottom:28px}.music .now{text-align:left}}
 
 /* playground */
 .play{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:40px}
@@ -259,6 +280,11 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
     <ul class="rows" id="rows"></ul>
   </section>
 
+  <section class="band music" id="music" data-theme="mint">
+    <div class="head"><div><span class="label">在听</span><h2 class="display"><span class="roll">单曲循环</span></h2></div><span class="now" id="musicNow">点一首歌，整个网站换成它所在专辑封面的颜色</span></div>
+    <div class="artists" id="artists"></div>
+  </section>
+
   <section class="band play" id="play" data-theme="klein">
     <div>
       <span class="label">小游戏</span>
@@ -350,6 +376,50 @@ const projects = [
       ['怎么做的', ['上传教材 PDF，系统先过滤掉封面和目录，把内容整理成带页码的证据卡片，AI 按卡片写出分章节的讲解和小测。扫描版教材在本机用 Qwen 视觉模型识别，不上传。', '学完以后，用费曼学习法把知识点讲一遍，系统对照证据找出缺口和可能的误区，只给一个最小的下一步。']],
       ['最得意的地方', ['AI 只是“传感器”，不是裁判：模型输出要先过严格的格式校验，最终判断由规则引擎根据历史证据来做。', '在真正接入模型之前，我先人工逐条复核了 20 个高数案例，作为回归基线，没通过之前不声称它能可靠诊断。']]
     ] }
+];
+/* on repeat — each song lends the site its album cover's colours (picked from the covers, contrast-checked) */
+const albums = {
+  a0: { n: "跨时代", bg: '#142029', ink: '#e2eaee', ac: '#6f9fba' },
+  a1: { n: "依然范特西", bg: '#17120f', ink: '#efe8e0', ac: '#c9b39c' },
+  a2: { n: "八度空间", bg: '#1a1410', ink: '#f6ead9', ac: '#e48a45' },
+  a3: { n: "叶惠美", bg: '#101b15', ink: '#ece4cf', ac: '#b39d69' },
+  a4: { n: "七里香", bg: '#3e4a2f', ink: '#f4eddc', ac: '#dcbd8e' },
+  a5: { n: "十一月的萧邦", bg: '#1c1614', ink: '#efe6df', ac: '#cfa391' },
+  a6: { n: "我很忙", bg: '#f2dcd2', ink: '#4a1616', ac: '#c3392f' },
+  a7: { n: "陶喆", bg: '#1a4fae', ink: '#f8faff', ac: '#a9c8ff' },
+  a8: { n: "I'm OK", bg: '#f0c40c', ink: '#2a2208', ac: '#c8321c' },
+  a9: { n: "黑色柳丁", bg: '#22393a', ink: '#e9efe9', ac: '#e8873c' },
+  a10: { n: "太平盛世", bg: '#130c0b', ink: '#f5e6e0', ac: '#e2725b' },
+  a11: { n: "再见你好吗", bg: '#d9d6d4', ink: '#1f1d1e', ac: '#6b5560' },
+  a12: { n: "吉他手", bg: '#d6dee7', ink: '#15284f', ac: '#2a55a5' },
+  a13: { n: "After 17", bg: '#23271f', ink: '#eeeadf', ac: '#9db070' },
+  a14: { n: "还是会寂寞", bg: '#c9a97c', ink: '#26170f', ac: '#a8321f' },
+  a15: { n: "华丽的冒险", bg: '#4bb0d1', ink: '#051b23', ac: '#7a3d12' },
+  a16: { n: "沙发海", bg: '#1b1a14', ink: '#efe2d6', ac: '#cf9c86' },
+  a17: { n: "太阳", bg: '#0e0e0e', ink: '#efefef', ac: '#a9b6bf' },
+  a18: { n: "鱼仔", bg: '#f2ecdc', ink: '#24211c', ac: '#7c725e' },
+  a19: { n: "几分之几", bg: '#0d0f1c', ink: '#f1e6d0', ac: '#dca35a' },
+  a20: { n: "刻在我心底的名字", bg: '#4b6086', ink: '#ffffff', ac: '#d4dceb' },
+  a21: { n: "伤心早餐店", bg: '#14121c', ink: '#f3eaf2', ac: '#ee6fd8' },
+  a22: { n: "一百种生活", bg: '#16291d', ink: '#f1eedc', ac: '#e9cf5a' },
+  a23: { n: "七天", bg: '#1557b0', ink: '#ffffff', ac: '#a7cdee' },
+  a24: { n: "未完成", bg: '#130d0a', ink: '#f2e7dc', ac: '#cf8048' },
+  a25: { n: "我要的幸福", bg: '#bab47e', ink: '#262610', ac: '#5a5612' },
+  a26: { n: "逆光", bg: '#b5561f', ink: '#ffffff', ac: '#ffd7ad' },
+  a27: { n: "危险世界", bg: '#0f1d24', ink: '#e6eef0', ac: '#6fa3ac' },
+  a28: { n: "回到未来", bg: '#ecebe8', ink: '#1d1d1f', ac: '#2f8c9b' },
+  a29: { n: "Soulboy", bg: '#c3beb7', ink: '#1e1b18', ac: '#6a5a49' },
+  a30: { n: "可啦思刻", bg: '#f4f3f1', ink: '#1a1d33', ac: '#46588c' },
+  a31: { n: "爱爱爱", bg: '#111312', ink: '#eef2ef', ac: '#a9c4b8' },
+  a32: { n: "未来", bg: '#18303a', ink: '#eaf9fb', ac: '#36d6db' }
+};
+const playlist = [
+  { a: '周杰伦', songs: [["雨下一整晚", 'a0', "雨下一整晩"], ["夜的第七章", 'a1'], ["迷迭香", 'a1'], ["暗号", 'a2', "暗號"], ["半岛铁盒", 'a2', "半島鐵盒"], ["白色风车", 'a1', "白色風車"], ["以父之名", 'a3'], ["搁浅", 'a4', "擱淺"], ["借口", 'a4', "藉口"], ["浪漫手机", 'a5', "浪漫手機"], ["枫", 'a5', "楓"], ["最长的电影", 'a6', "最長的電影"]] },
+  { a: '陶喆', songs: [["飞机场的10:30", 'a7', "飛機場的10:30"], ["普通朋友", 'a8'], ["Melody", 'a9'], ["2Night 藏爱", 'a10', "2Night.藏愛"], ["月亮代表谁的心", 'a9', "月亮代表誰的心"], ["那个女孩", 'a11', "那個女孩"], ["讨厌红楼梦", 'a9', "討厭紅樓夢"], ["流沙", 'a7'], ["天天", 'a8'], ["望春风", 'a7', "望春風"]] },
+  { a: '陈绮贞', songs: [["太聪明", 'a12', "太聰明"], ["After 17", 'a13'], ["还是会寂寞", 'a14', "還是會寂寞"], ["旅行的意义", 'a15', "旅行的意義"], ["小步舞曲", 'a12'], ["台北某个地方", 'a16', "台北某個地方"], ["鱼", 'a17', "魚"], ["小尘埃", 'a12', "小塵埃"], ["九份的咖啡店", null]] },
+  { a: '卢广仲', songs: [["鱼仔", 'a18', "魚仔"], ["几分之几", 'a19', "幾分之幾"], ["刻在我心底的名字", 'a20'], ["太阳与地球", 'a21', "太陽與地球"], ["100种生活", 'a22', "100種生活|一百種生活|一百种生活"], ["最寂寞的时候", 'a23', "最寂寞的時候"]] },
+  { a: '孙燕姿', songs: [["我不难过", 'a24', "我不難過"], ["开始懂了", 'a25', "開始懂了"], ["我怀念的", 'a26', "我懷念的"]] },
+  { a: '方大同', songs: [["特别的人", 'a27', "特別的人"], ["BB88", 'a28'], ["春风吹", 'a29', "春風吹"], ["红豆", 'a30', "紅豆"], ["爱爱爱", 'a31', "愛愛愛"], ["麦恩莉", 'a28', "麥恩莉"], ["Love Song", 'a32']] },
 ];
 const words = ['造梦者', '<em>Agent Builder</em>', 'Vibe Coding', '<em>起步要快</em>'];
 $('mq').innerHTML = [0, 1].map(() => `<span>${words.join(' / ')} /</span>`).join('');
@@ -510,7 +580,23 @@ function setTheme(name) {
   const t = themes[name], o = { duration: .9, ease: 'power2.out' };
   gsap.to(cur.bg, { endArray: t.bg, ...o, onUpdate: applyVars }); gsap.to(cur.ink, { endArray: t.ink, ...o }); gsap.to(cur.ac, { endArray: t.ac, ...o });
 }
-const refreshTheme = () => setTheme(artistTheme || sectionTheme);
+let pickTheme = null;
+const refreshTheme = () => setTheme(artistTheme || pickTheme || sectionTheme);
+const hexArr = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16));
+Object.entries(albums).forEach(([k, a]) => themes[k] = { bg: hexArr(a.bg), ink: hexArr(a.ink), ac: hexArr(a.ac), label: '专辑 · ' + a.n });
+$('artists').innerHTML = playlist.map(g => `<div class="artist"><h3 class="display">${g.a}<small>${g.songs.length} 首</small></h3>
+    <ol>${g.songs.map(([n, k], i) => { const al = albums[k]; return `<li><button class="song" data-k="${k || 'cheer'}" aria-pressed="false" data-cursor="换色"><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="tt display">${n}</span><span class="al">${al ? al.n : '专辑待定'}<i style="--b:${al ? al.bg : '#e8dcc6'};--a:${al ? al.ac : '#5b6b3f'}"></i></span></button></li>`; }).join('')}</ol></div>`).join('');
+const songBtns = [...document.querySelectorAll('.song')];
+const musicHint = '点一首歌，整个网站换成它所在专辑封面的颜色';
+$('musicNow').textContent = musicHint;
+songBtns.forEach(b => b.addEventListener('click', () => {
+  const on = b.getAttribute('aria-pressed') !== 'true';
+  songBtns.forEach(x => x.setAttribute('aria-pressed', 'false'));
+  if (on) b.setAttribute('aria-pressed', 'true');
+  pickTheme = on ? b.dataset.k : null; refreshTheme();
+  const al = albums[b.dataset.k];
+  $('musicNow').innerHTML = on ? `现在是《${al ? al.n : b.querySelector('.tt').textContent}》的颜色 · <b>${b.querySelector('.tt').textContent}</b>，再点一次换回来` : musicHint;
+}));
 document.querySelectorAll('[data-theme]').forEach(sec => ScrollTrigger.create({ trigger: sec, start: 'top 55%', end: 'bottom 55%', onToggle: s => { if (s.isActive) { sectionTheme = sec.dataset.theme; refreshTheme(); } } }));
 
 /* ---------- cursor + magnetic ---------- */
@@ -599,15 +685,17 @@ function ensureAudio() { if (actx) return; actx = new (window.AudioContext || wi
 const setTitle = () => $('title').textContent = list.length ? `${idx + 1}/${list.length}　${list[idx].name}` : '导入或拖入音乐';
 const load = i => { idx = (i + list.length) % list.length; audio.src = list[idx].url; setTitle(); showChip(); };
 /* guess the artist from the file name; the chip lets you correct it */
+const songIndex = playlist.flatMap(g => g.songs.map(([t, k, alt]) => [[t, ...(alt ? alt.split('|') : [])].map(x => x.replace(/\s+/g, '').toLowerCase()), k])).filter(x => x[1]).sort((a, b) => Math.max(...b[0].map(x => x.length)) - Math.max(...a[0].map(x => x.length)));
+const guessSong = n => { const f = n.replace(/\s+/g, '').toLowerCase(); const hit = songIndex.find(([names]) => names.some(x => f.includes(x))); return hit ? hit[1] : null; };
 const guessArtist = n => /周杰伦|杰伦|jay\s*chou|jay/i.test(n) ? 'jay' : /陶喆|david\s*tao/i.test(n) ? 'tao' : /陈绮贞|cheer/i.test(n) ? 'cheer' : null;
-const order = [null, 'jay', 'tao', 'cheer'];
+const order = [null, 'jay', 'tao', 'cheer'];   /* the chip cycles the matched album (if any) plus these */
 function showChip() { const c = $('themeChip'), t = list[idx] && list[idx].theme; c.hidden = !list.length; c.textContent = t ? themes[t].label : '默认配色'; }
 function syncArtist() { const want = !audio.paused && list[idx] ? list[idx].theme : null; if (want !== artistTheme) { artistTheme = want; refreshTheme(); } }
-$('themeChip').onclick = () => { const it = list[idx]; if (!it) return; it.theme = order[(order.indexOf(it.theme) + 1) % order.length]; showChip(); syncArtist(); };
+$('themeChip').onclick = () => { const it = list[idx]; if (!it) return; const cyc = it.album ? [it.album, ...order] : order; it.theme = cyc[(cyc.indexOf(it.theme) + 1) % cyc.length]; showChip(); syncArtist(); };
 async function play() { if (!list.length) return; try { ensureAudio(); await actx.resume(); await audio.play(); } catch (e) { $('title').textContent = '无法播放这个文件'; } }
 function addFiles(files) {
   const fresh = [...files].filter(f => f.type.startsWith('audio') || /\.(mp3|wav|ogg|m4a|aac|flac)$/i.test(f.name)); if (!fresh.length) return;
-  const empty = !list.length; fresh.forEach(f => list.push({ name: f.name.replace(/\.[^.]+$/, ''), url: URL.createObjectURL(f), theme: guessArtist(f.name) }));
+  const empty = !list.length; fresh.forEach(f => { const al = guessSong(f.name); list.push({ name: f.name.replace(/\.[^.]+$/, ''), url: URL.createObjectURL(f), album: al, theme: al || guessArtist(f.name) }); });
   $('playBtn').disabled = $('next').disabled = false; if (empty) { load(0); play(); } else setTitle();
 }
 audio.addEventListener('play', () => { $('playIcon').innerHTML = '<path d="M6 4h4v16H6zM14 4h4v16h-4z"/>'; syncArtist(); });
@@ -623,7 +711,7 @@ addEventListener('drop', e => { e.preventDefault(); addFiles(e.dataTransfer.file
 /* ---------- frame loop ---------- */
 const skewEls = document.querySelectorAll('[data-skew]'), mq = $('mq');
 let skew = 0, mqX = 0, mqDir = 1, bm = [.5, .5], rough = .6, flyS = 0;
-const relief = [['.hero', .62], ['.about', .9], ['.work', 1.55], ['.play', 1.25], ['.contact', .8]].map(([q, r]) => [document.querySelector(q), r]).filter(x => x[0]);
+const relief = [['.hero', .62], ['.about', .9], ['.work', 1.55], ['.music', 1.05], ['.play', 1.25], ['.contact', .8]].map(([q, r]) => [document.querySelector(q), r]).filter(x => x[0]);
 gsap.ticker.add((time, dms) => {
   const dt = Math.min(dms / 1000, .05);
   cx += (mx - cx) * (1 - Math.exp(-dt * 18)); cy += (my - cy) * (1 - Math.exp(-dt * 18));
