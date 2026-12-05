@@ -543,32 +543,52 @@ if (gl) {
   const prog = gl.createProgram();
   gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
   gl.getExtension('OES_standard_derivatives');
-  /* flowing contour lines, like a topographic map of ink drifting in water; the cursor stirs them, the bass lifts them */
+  /* a topographic map you fly over: scrolling moves the ground forward, each section has its own relief; the cursor stirs it, the bass lifts it */
   gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `#extension GL_OES_standard_derivatives : enable
 precision highp float;
-uniform vec2 uR,uM;uniform float uT,uLow;uniform vec3 uBg,uTint;
+uniform vec2 uR,uM;uniform float uT,uLow,uS,uRough;uniform vec3 uBg,uTint;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
 float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y);}
 float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<3;i++){v+=a*n(p);p=p*2.01+vec2(1.7,9.2);a*=.5;}return v;}
-void main(){vec2 uv=gl_FragCoord.xy/uR;float asp=uR.x/uR.y;vec2 p=vec2(uv.x*asp,uv.y);vec2 m=vec2(uM.x*asp,uM.y);
+float t;
+float H(vec2 p){return mix(.5,fbm(p*1.15+vec2(t,-t*.6)+.7*fbm(p*1.6-vec2(t*.5,-t*.3))),uRough);}
+/* the screen is a window tilted over the ground: the top of the page is farther away */
+vec2 ground(vec2 uv,float asp){float z=1.+uv.y*1.1;float sc=1.+.9*clamp(1.-asp,0.,1.);return (vec2((uv.x-.5)*asp*z,uv.y*(1.+uv.y*.9))+vec2(0.,uS))*sc;}   /* sc: phones see a wider patch, not a blown-up one */
+void main(){vec2 uv=gl_FragCoord.xy/uR;float asp=uR.x/uR.y;
+t=uT*.035;
+vec2 p=ground(uv,asp),m=ground(uM,asp);
 vec2 d=p-m;float md=length(d);
 float a=exp(-md*md*9.)*1.4;p=m+mat2(cos(a),-sin(a),sin(a),cos(a))*d;
-float t=uT*.035;
-float f=fbm(p*1.15+vec2(t,-t*.6)+.7*fbm(p*1.6-vec2(t*.5,-t*.3)));
-f+=exp(-md*md*12.)*(.05+uLow*.22);
-float k=f*26.;float w=fwidth(k);
+float f0=H(p);
+float e=.006*(1.+uv.y*1.1);
+vec2 g=vec2(H(p+vec2(e,0.))-f0,H(p+vec2(0.,e))-f0)/e;
+float f=f0+exp(-md*md*12.)*(.05+uLow*.22);
+/* hillshade, light from the upper left */
+vec3 nr=normalize(vec3(-g*.9,1.));
+float sh=dot(nr,normalize(vec3(-.6,.55,.58)))-.58;
+/* hypsometric tint: higher ground leans toward the ink colour, in quiet steps */
+float k=f*26.;
+float band=floor(k)/26.;
+float tint=smoothstep(.3,.95,mix(f,band,.6))*.15;
+vec3 col=mix(uBg,uTint,tint);
+col+=clamp(sh,-.6,.4)*.2*mix(vec3(1.),uTint,.2);
+/* contour lines, fading with distance */
+float w=fwidth(k);
 float dd=abs(fract(k+.5)-.5);
 float line=1.-smoothstep(w*.6,w*1.6,dd);
 float major=step(abs(mod(floor(k+.5),5.)),.5);
-float al=line*mix(.13,.3,major)*(1.+uLow*.9);
-vec3 col=mix(uBg,uTint,al+exp(-md*2.6)*.03);
+float fog=1.-uv.y*.45;
+float al=line*mix(.12,.32,major)*(1.+uLow*.9)*fog;
+col=mix(col,uTint,al+exp(-md*2.6)*.03);
+/* haze at the horizon */
+col=mix(col,uBg,smoothstep(.55,1.,uv.y)*.35);
 col+=(h(gl_FragCoord.xy+fract(uT))-.5)*.018;
 gl_FragColor=vec4(col,1.);}`));
   gl.linkProgram(prog); gl.useProgram(prog);
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  bgU = Object.fromEntries(['uR', 'uM', 'uT', 'uLow', 'uBg', 'uTint'].map(k => [k, gl.getUniformLocation(prog, k)]));
+  bgU = Object.fromEntries(['uR', 'uM', 'uT', 'uLow', 'uBg', 'uTint', 'uS', 'uRough'].map(k => [k, gl.getUniformLocation(prog, k)]));
 }
 function sizeBg() { const pr = Math.min(devicePixelRatio || 1, 1.5); bg.width = innerWidth * pr; bg.height = innerHeight * pr; if (gl) gl.viewport(0, 0, bg.width, bg.height); }
 sizeBg(); addEventListener('resize', sizeBg);
@@ -602,7 +622,8 @@ addEventListener('drop', e => { e.preventDefault(); addFiles(e.dataTransfer.file
 
 /* ---------- frame loop ---------- */
 const skewEls = document.querySelectorAll('[data-skew]'), mq = $('mq');
-let skew = 0, mqX = 0, mqDir = 1, bm = [.5, .5];
+let skew = 0, mqX = 0, mqDir = 1, bm = [.5, .5], rough = .6, flyS = 0;
+const relief = [['.hero', .62], ['.about', .9], ['.work', 1.55], ['.play', 1.25], ['.contact', .8]].map(([q, r]) => [document.querySelector(q), r]).filter(x => x[0]);
 gsap.ticker.add((time, dms) => {
   const dt = Math.min(dms / 1000, .05);
   cx += (mx - cx) * (1 - Math.exp(-dt * 18)); cy += (my - cy) * (1 - Math.exp(-dt * 18));
@@ -628,6 +649,11 @@ gsap.ticker.add((time, dms) => {
     bm[0] += (mx / innerWidth - bm[0]) * (1 - Math.exp(-dt * 2)); bm[1] += (1 - my / innerHeight - bm[1]) * (1 - Math.exp(-dt * 2));
     gl.uniform2f(bgU.uR, bg.width, bg.height); gl.uniform2f(bgU.uM, bm[0], bm[1]); gl.uniform1f(bgU.uT, time);
     gl.uniform1f(bgU.uLow, low);
+    /* fly forward as you scroll; plains at the top, mountains over the work, gentle coast at the end */
+    const sy = lenis.scroll || scrollY, mid = sy + innerHeight / 2;
+    let want = .6; for (const [el, r] of relief) { if (mid >= el.offsetTop && mid < el.offsetTop + el.offsetHeight) want = r; }
+    rough += (want - rough) * (1 - Math.exp(-dt * 1.6)); flyS += ((sy / innerHeight) * .55 - flyS) * (1 - Math.exp(-dt * 6));
+    gl.uniform1f(bgU.uS, flyS); gl.uniform1f(bgU.uRough, rough);
     gl.uniform3f(bgU.uBg, cur.bg[0] / 255, cur.bg[1] / 255, cur.bg[2] / 255); gl.uniform3f(bgU.uTint, cur.ink[0] / 255, cur.ink[1] / 255, cur.ink[2] / 255);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
