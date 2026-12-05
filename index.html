@@ -112,13 +112,17 @@ nav .logo{font-weight:500}
 .song .no{font-size:11px;color:var(--dim);font-variant-numeric:tabular-nums;width:1.6em}
 .song .tt{font-size:clamp(19px,1.6vw,24px);line-height:1.3;transition:transform .5s var(--ease),color .4s}
 .song .al{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);white-space:nowrap}
-.song .al i{display:inline-block;width:18px;height:18px;border-radius:50%;flex:none;box-shadow:0 0 0 1px var(--line);background:linear-gradient(135deg,var(--b) 50%,var(--a) 50%)}
+.song .al .cv{width:30px;height:30px;border-radius:3px;flex:none;object-fit:cover;box-shadow:0 0 0 1px var(--line);background:var(--line)}
+.music .now{display:flex;align-items:center;gap:14px;justify-content:flex-end}
+.music .now .ncv{width:56px;height:56px;border-radius:4px;box-shadow:0 10px 30px -10px rgba(0,0,0,.4);flex:none}
+.cpv{position:fixed;left:0;top:0;z-index:15;width:180px;height:180px;border-radius:6px;pointer-events:none;opacity:0;transform:scale(.6);box-shadow:0 24px 60px -20px rgba(0,0,0,.5);object-fit:cover}
+@media (pointer:coarse){.cpv{display:none}}
 .song:hover .tt,.song:focus-visible .tt{transform:translateX(8px)}
 .song:focus-visible{outline:none}
 .song .tt .en{font-size:.8em}.song .al .en{font-size:1em}
 .song[aria-pressed="true"] .tt,.song[aria-pressed="true"] .no{color:var(--accent)}
 @media (max-width:1000px){.artists{columns:2}}
-@media (max-width:720px){.artists{columns:1}.artist{margin-bottom:40px}.music .head{flex-direction:column;align-items:flex-start;gap:10px;margin-bottom:28px}.music .now{text-align:left}}
+@media (max-width:720px){.artists{columns:1}.artist{margin-bottom:40px}.music .head{flex-direction:column;align-items:flex-start;gap:10px;margin-bottom:28px}.music .now{text-align:left;justify-content:flex-start}}
 
 /* playground */
 .play{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:40px}
@@ -379,44 +383,45 @@ const projects = [
 ];
 /* on repeat — each song lends the site its album cover's colours (picked from the covers, contrast-checked) */
 const albums = {
-  a0: { n: "跨时代", bg: '#142029', ink: '#e2eaee', ac: '#6f9fba' },
-  a1: { n: "依然范特西", bg: '#17120f', ink: '#efe8e0', ac: '#c9b39c' },
-  a2: { n: "八度空间", bg: '#1a1410', ink: '#f6ead9', ac: '#e48a45' },
-  a3: { n: "叶惠美", bg: '#101b15', ink: '#ece4cf', ac: '#b39d69' },
-  a4: { n: "七里香", bg: '#3e4a2f', ink: '#f4eddc', ac: '#dcbd8e' },
-  a5: { n: "十一月的萧邦", bg: '#1c1614', ink: '#efe6df', ac: '#cfa391' },
-  a6: { n: "我很忙", bg: '#f2dcd2', ink: '#4a1616', ac: '#c3392f' },
-  a7: { n: "陶喆", bg: '#1a4fae', ink: '#f8faff', ac: '#a9c8ff' },
-  a8: { n: "I'm OK", bg: '#f0c40c', ink: '#2a2208', ac: '#c8321c' },
-  a9: { n: "黑色柳丁", bg: '#22393a', ink: '#e9efe9', ac: '#e8873c' },
-  a10: { n: "太平盛世", bg: '#130c0b', ink: '#f5e6e0', ac: '#e2725b' },
-  a11: { n: "再见你好吗", bg: '#d9d6d4', ink: '#1f1d1e', ac: '#6b5560' },
-  a12: { n: "吉他手", bg: '#d6dee7', ink: '#15284f', ac: '#2a55a5' },
-  a13: { n: "After 17", bg: '#23271f', ink: '#eeeadf', ac: '#9db070' },
-  a14: { n: "还是会寂寞", bg: '#c9a97c', ink: '#26170f', ac: '#a8321f' },
-  a15: { n: "华丽的冒险", bg: '#4bb0d1', ink: '#051b23', ac: '#7a3d12' },
-  a16: { n: "沙发海", bg: '#1b1a14', ink: '#efe2d6', ac: '#cf9c86' },
-  a17: { n: "太阳", bg: '#0e0e0e', ink: '#efefef', ac: '#a9b6bf' },
-  a18: { n: "鱼仔", bg: '#f2ecdc', ink: '#24211c', ac: '#7c725e' },
-  a19: { n: "几分之几", bg: '#0d0f1c', ink: '#f1e6d0', ac: '#dca35a' },
-  a20: { n: "刻在我心底的名字", bg: '#4b6086', ink: '#ffffff', ac: '#d4dceb' },
-  a21: { n: "伤心早餐店", bg: '#14121c', ink: '#f3eaf2', ac: '#ee6fd8' },
-  a22: { n: "一百种生活", bg: '#16291d', ink: '#f1eedc', ac: '#e9cf5a' },
-  a23: { n: "七天", bg: '#1557b0', ink: '#ffffff', ac: '#a7cdee' },
-  a24: { n: "未完成", bg: '#130d0a', ink: '#f2e7dc', ac: '#cf8048' },
-  a25: { n: "我要的幸福", bg: '#bab47e', ink: '#262610', ac: '#5a5612' },
-  a26: { n: "逆光", bg: '#b5561f', ink: '#ffffff', ac: '#ffd7ad' },
-  a27: { n: "危险世界", bg: '#0f1d24', ink: '#e6eef0', ac: '#6fa3ac' },
-  a28: { n: "回到未来", bg: '#ecebe8', ink: '#1d1d1f', ac: '#2f8c9b' },
-  a29: { n: "Soulboy", bg: '#c3beb7', ink: '#1e1b18', ac: '#6a5a49' },
-  a30: { n: "可啦思刻", bg: '#f4f3f1', ink: '#1a1d33', ac: '#46588c' },
-  a31: { n: "爱爱爱", bg: '#111312', ink: '#eef2ef', ac: '#a9c4b8' },
-  a32: { n: "未来", bg: '#18303a', ink: '#eaf9fb', ac: '#36d6db' }
+  a0: { n: "跨时代", bg: '#142029', ink: '#e2eaee', ac: '#6f9fba', img: 'Music125/v4/53/2d/dd/532dddf0-87d7-b9eb-7d8b-4eb194c84252/asset.jpg' },
+  a1: { n: "依然范特西", bg: '#17120f', ink: '#efe8e0', ac: '#c9b39c', img: 'Music115/v4/6a/a3/8d/6aa38da9-3fc1-427c-59a7-fcd0cf21832d/JAY.jpg' },
+  a2: { n: "八度空间", bg: '#1a1410', ink: '#f6ead9', ac: '#e48a45', img: 'Music115/v4/96/c8/a1/96c8a1d8-8077-b8a7-8600-80b2abf1fe20/JAY.jpg' },
+  a3: { n: "叶惠美", bg: '#101b15', ink: '#ece4cf', ac: '#b39d69', img: 'Music115/v4/45/8a/e4/458ae484-dc8b-5683-ce04-8d2948346462/JAY.jpg' },
+  a4: { n: "七里香", bg: '#3e4a2f', ink: '#f4eddc', ac: '#dcbd8e', img: 'Music115/v4/29/c1/2d/29c12de6-54b4-f549-9d9f-07d8a04221ea/JAY.jpg' },
+  a5: { n: "十一月的萧邦", bg: '#1c1614', ink: '#efe6df', ac: '#cfa391', img: 'Music115/v4/9e/35/ad/9e35ad1e-749e-75b6-0539-1e80cea1817b/JAY11.jpg' },
+  a6: { n: "我很忙", bg: '#f2dcd2', ink: '#4a1616', ac: '#c3392f', img: 'Music115/v4/b8/83/7f/b8837f2a-324a-f6ad-ff5a-0805e9210181/JAY.jpg' },
+  a7: { n: "陶喆", bg: '#1a4fae', ink: '#f8faff', ac: '#a9c8ff', img: 'Music125/v4/dd/bb/bd/ddbbbda1-9408-72b2-4c0b-943e648be6c1/190295574086.jpg' },
+  a8: { n: "I'm OK", bg: '#f0c40c', ink: '#2a2208', ac: '#c8321c', img: 'Music115/v4/d0/77/fc/d077fcf8-6a17-e7ea-6c91-6cf40ad39d81/825646245383.jpg' },
+  a9: { n: "黑色柳丁", bg: '#22393a', ink: '#e9efe9', ac: '#e8873c', img: 'Music114/v4/05/7a/97/057a9723-2dbd-873b-81e0-5090879b2942/825646245352.jpg' },
+  a10: { n: "太平盛世", bg: '#130c0b', ink: '#f5e6e0', ac: '#e2725b', img: 'Music125/v4/fe/ad/e7/feade7c8-826b-0379-fbf4-e59606db8e4c/825646245406.jpg' },
+  a11: { n: "再见你好吗", bg: '#d9d6d4', ink: '#1f1d1e', ac: '#6b5560', img: 'Music114/v4/02/d4/40/02d4408f-d979-8b13-1920-2cbacaeaebb4/4711448510025.jpg' },
+  a12: { n: "吉他手", bg: '#d6dee7', ink: '#15284f', ac: '#2a55a5', img: 'Music125/v4/3c/a2/21/3ca22123-14d6-57f4-9e52-aa4573a05b07/mzm.clkcarof.jpg' },
+  a13: { n: "After 17", bg: '#23271f', ink: '#eeeadf', ac: '#9db070', img: 'Music125/v4/46/ac/d6/46acd690-a100-c576-fc4e-a5e09c879339/after17_4000x4000.jpg' },
+  a14: { n: "还是会寂寞", bg: '#c9a97c', ink: '#26170f', ac: '#a8321f', img: 'Music19/v4/e0/0e/ae/e00eaefb-5737-4833-69c9-93be29dc1c6d/mzm.nshgqvxy.jpg' },
+  a15: { n: "华丽的冒险", bg: '#4bb0d1', ink: '#051b23', ac: '#7a3d12', img: 'Music/v4/c5/c5/b9/c5c5b9a5-7b08-1579-950e-6ad69d8f105a/2005_9-_1400.jpg' },
+  a16: { n: "沙发海", bg: '#1b1a14', ink: '#efe2d6', ac: '#cf9c86', img: 'Music125/v4/13/cf/a0/13cfa073-8063-ec0f-0edf-2bb43730d92c/4710255630605.jpg' },
+  a17: { n: "太阳", bg: '#0e0e0e', ink: '#efefef', ac: '#a9b6bf', img: 'Music211/v4/07/70/06/077006a5-18c5-0e56-0e0c-ba052672b07a/4719760090010_new.jpg' },
+  a18: { n: "鱼仔", bg: '#f2ecdc', ink: '#24211c', ac: '#7c725e', img: 'Music124/v4/86/35/8a/86358ae0-e89e-5c28-0ce6-056add52c884/dj.truoeidg.jpg' },
+  a19: { n: "几分之几", bg: '#0d0f1c', ink: '#f1e6d0', ac: '#dca35a', img: 'Music124/v4/5d/4e/36/5d4e360a-10c8-f695-858b-47cfa9ec5969/4713108186427.jpg' },
+  a20: { n: "刻在我心底的名字", bg: '#4b6086', ink: '#ffffff', ac: '#d4dceb', img: 'Music124/v4/f4/3e/72/f43e726a-5f6c-5fa5-8b3e-5d5afd70b284/4711228312467.jpg' },
+  a21: { n: "伤心早餐店", bg: '#14121c', ink: '#f3eaf2', ac: '#ee6fd8', img: 'Music211/v4/ee/85/8f/ee858f39-7c88-5390-4061-6f2de8c43279/4711508138732.jpg' },
+  a22: { n: "一百种生活", bg: '#16291d', ink: '#f1eedc', ac: '#e9cf5a', img: 'Music124/v4/e2/92/95/e2929549-0322-8277-749a-204abab3e4f6/box3-3cover_1400x1400.jpg' },
+  a23: { n: "七天", bg: '#1557b0', ink: '#ffffff', ac: '#a7cdee', img: 'Music115/v4/00/2a/62/002a62dd-bf80-6df9-0e07-8e17207592b4/cover5B-01_1400x1400.jpg' },
+  a24: { n: "未完成", bg: '#130d0a', ink: '#f2e7dc', ac: '#cf8048', img: 'Music124/v4/24/fc/1d/24fc1d3e-b37f-968f-3d21-880edc8f8d79/mzi.ybwydvjn.jpg' },
+  a25: { n: "我要的幸福", bg: '#bab47e', ink: '#262610', ac: '#5a5612', img: 'Music/0f/99/a7/mzi.zsimusvk.jpg' },
+  a26: { n: "逆光", bg: '#b5561f', ink: '#ffffff', ac: '#ffd7ad', img: 'Music123/v4/39/8e/7d/398e7d64-1877-03ab-17cb-460943429bc0/825646246939.jpg' },
+  a27: { n: "危险世界", bg: '#0f1d24', ink: '#e6eef0', ac: '#6fa3ac', img: 'Music125/v4/35/d7/2a/35d72a0a-7e0c-fc2d-b2da-4bd030219997/190296501159.jpg' },
+  a28: { n: "回到未来", bg: '#ecebe8', ink: '#1d1d1f', ac: '#2f8c9b', img: 'Features115/v4/91/41/8c/91418cce-4b5b-a7a7-cf54-858af87966e3/dj.munrszcb.jpg' },
+  a29: { n: "Soulboy", bg: '#c3beb7', ink: '#1e1b18', ac: '#6a5a49', img: 'Music/2e/80/c6/mzi.gcpdqqnf.jpg' },
+  a30: { n: "可啦思刻", bg: '#f4f3f1', ink: '#1a1d33', ac: '#46588c', img: 'Music125/v4/2b/f1/fa/2bf1fa38-3e76-c86c-7e58-66d668b9f4b7/825646879779.jpg' },
+  a31: { n: "爱爱爱", bg: '#111312', ink: '#eef2ef', ac: '#a9c4b8', img: 'Music/c3/d0/e5/mzi.kdgffvqb.jpg' },
+  a32: { n: "未来", bg: '#18303a', ink: '#eaf9fb', ac: '#36d6db', img: 'Music/c3/35/6c/mzi.slgaieio.jpg' },
+  a33: { n: "陈绮贞精选", bg: '#eceae4', ink: '#24201a', ac: '#7a6436', img: 'Music124/v4/1c/4b/10/1c4b10de-09e6-cbc3-df98-9103a8b1b8be/RD-1712.jpg' }
 };
 const playlist = [
   { a: '周杰伦', songs: [["雨下一整晚", 'a0', "雨下一整晩"], ["夜的第七章", 'a1'], ["迷迭香", 'a1'], ["暗号", 'a2', "暗號"], ["半岛铁盒", 'a2', "半島鐵盒"], ["白色风车", 'a1', "白色風車"], ["以父之名", 'a3'], ["搁浅", 'a4', "擱淺"], ["借口", 'a4', "藉口"], ["浪漫手机", 'a5', "浪漫手機"], ["枫", 'a5', "楓"], ["最长的电影", 'a6', "最長的電影"]] },
   { a: '陶喆', songs: [["飞机场的10:30", 'a7', "飛機場的10:30"], ["普通朋友", 'a8'], ["Melody", 'a9'], ["2Night 藏爱", 'a10', "2Night.藏愛"], ["月亮代表谁的心", 'a9', "月亮代表誰的心"], ["那个女孩", 'a11', "那個女孩"], ["讨厌红楼梦", 'a9', "討厭紅樓夢"], ["流沙", 'a7'], ["天天", 'a8'], ["望春风", 'a7', "望春風"]] },
-  { a: '陈绮贞', songs: [["太聪明", 'a12', "太聰明"], ["After 17", 'a13'], ["还是会寂寞", 'a14', "還是會寂寞"], ["旅行的意义", 'a15', "旅行的意義"], ["小步舞曲", 'a12'], ["台北某个地方", 'a16', "台北某個地方"], ["鱼", 'a17', "魚"], ["小尘埃", 'a12', "小塵埃"], ["九份的咖啡店", null]] },
+  { a: '陈绮贞', songs: [["太聪明", 'a12', "太聰明"], ["After 17", 'a13'], ["还是会寂寞", 'a14', "還是會寂寞"], ["旅行的意义", 'a15', "旅行的意義"], ["小步舞曲", 'a12'], ["台北某个地方", 'a16', "台北某個地方"], ["鱼", 'a17', "魚"], ["小尘埃", 'a12', "小塵埃"], ["九份的咖啡店", 'a33', "九份的咖啡店"]] },
   { a: '卢广仲', songs: [["鱼仔", 'a18', "魚仔"], ["几分之几", 'a19', "幾分之幾"], ["刻在我心底的名字", 'a20'], ["太阳与地球", 'a21', "太陽與地球"], ["100种生活", 'a22', "100種生活|一百種生活|一百种生活"], ["最寂寞的时候", 'a23', "最寂寞的時候"]] },
   { a: '孙燕姿', songs: [["我不难过", 'a24', "我不難過"], ["开始懂了", 'a25', "開始懂了"], ["我怀念的", 'a26', "我懷念的"]] },
   { a: '方大同', songs: [["特别的人", 'a27', "特別的人"], ["BB88", 'a28'], ["春风吹", 'a29', "春風吹"], ["红豆", 'a30', "紅豆"], ["爱爱爱", 'a31', "愛愛愛"], ["麦恩莉", 'a28', "麥恩莉"], ["Love Song", 'a32']] },
@@ -582,10 +587,11 @@ function setTheme(name) {
 }
 let pickTheme = null;
 const refreshTheme = () => setTheme(artistTheme || pickTheme || sectionTheme);
+const cover = (k, px) => albums[k] ? `https://is1-ssl.mzstatic.com/image/thumb/${albums[k].img}/${px}x${px}bb.jpg` : '';   /* artwork served by Apple, as the iTunes Search API provides it */
 const hexArr = h => [1, 3, 5].map(k => parseInt(h.slice(k, k + 2), 16));
 Object.entries(albums).forEach(([k, a]) => themes[k] = { bg: hexArr(a.bg), ink: hexArr(a.ink), ac: hexArr(a.ac), label: '专辑 · ' + a.n });
 $('artists').innerHTML = playlist.map(g => `<div class="artist"><h3 class="display">${g.a}<small>${g.songs.length} 首</small></h3>
-    <ol>${g.songs.map(([n, k], i) => { const al = albums[k]; return `<li><button class="song" data-k="${k || 'cheer'}" aria-pressed="false" data-cursor="换色"><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="tt display">${n}</span><span class="al">${al ? al.n : '专辑待定'}<i style="--b:${al ? al.bg : '#e8dcc6'};--a:${al ? al.ac : '#5b6b3f'}"></i></span></button></li>`; }).join('')}</ol></div>`).join('');
+    <ol>${g.songs.map(([n, k], i) => { const al = albums[k]; return `<li><button class="song" data-k="${k || 'cheer'}" aria-pressed="false" data-cursor="换色"><span class="no">${String(i + 1).padStart(2, '0')}</span><span class="tt display">${n}</span><span class="al">${al ? al.n : '专辑待定'}${al ? `<img class="cv" src="${cover(k, 100)}" alt="" width="30" height="30" loading="lazy" decoding="async">` : ''}</span></button></li>`; }).join('')}</ol></div>`).join('');
 const songBtns = [...document.querySelectorAll('.song')];
 const musicHint = '点一首歌，整个网站换成它所在专辑封面的颜色';
 $('musicNow').textContent = musicHint;
@@ -595,8 +601,20 @@ songBtns.forEach(b => b.addEventListener('click', () => {
   if (on) b.setAttribute('aria-pressed', 'true');
   pickTheme = on ? b.dataset.k : null; refreshTheme();
   const al = albums[b.dataset.k];
-  $('musicNow').innerHTML = on ? `现在是《${al ? al.n : b.querySelector('.tt').textContent}》的颜色 · <b>${b.querySelector('.tt').textContent}</b>，再点一次换回来` : musicHint;
+  $('musicNow').innerHTML = on ? `${al ? `<img class="ncv" src="${cover(b.dataset.k, 200)}" alt="《${al.n}》封面" width="56" height="56">` : ''}<span>现在是《${al ? al.n : ''}》的颜色 · <b>${b.querySelector('.tt').textContent}</b><br>再点一次换回来</span>` : musicHint;
 }));
+/* hovering a song shows its album cover beside the cursor (mouse only) */
+const cpv = document.createElement('img'); cpv.className = 'cpv'; cpv.alt = ''; document.body.append(cpv);
+if (fine) {
+  const xTo = gsap.quickTo(cpv, 'x', { duration: .5, ease: 'power3' }), yTo = gsap.quickTo(cpv, 'y', { duration: .5, ease: 'power3' });
+  let curK = null;
+  songBtns.forEach(b => {
+    b.addEventListener('pointerenter', e => { const k = b.dataset.k; if (!albums[k]) return; if (k !== curK) { cpv.src = cover(k, 400); curK = k; } gsap.set(cpv, { x: e.clientX + 30, y: e.clientY - 90 }); gsap.to(cpv, { scale: 1, rotate: gsap.utils.random(-5, 5), opacity: 1, duration: .45, ease: 'expo.out', overwrite: 'auto' }); });
+    b.addEventListener('pointermove', e => { xTo(e.clientX + 30); yTo(e.clientY - 90); });
+    b.addEventListener('pointerleave', () => gsap.to(cpv, { scale: .6, opacity: 0, duration: .3, ease: 'power2.in', overwrite: 'auto' }));
+  });
+  lenis.on('scroll', () => { if (!document.elementFromPoint(mx, my)?.closest('.song')) gsap.to(cpv, { scale: .6, opacity: 0, duration: .2, overwrite: 'auto' }); });
+}
 document.querySelectorAll('[data-theme]').forEach(sec => ScrollTrigger.create({ trigger: sec, start: 'top 55%', end: 'bottom 55%', onToggle: s => { if (s.isActive) { sectionTheme = sec.dataset.theme; refreshTheme(); } } }));
 
 /* ---------- cursor + magnetic ---------- */
