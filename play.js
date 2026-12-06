@@ -35,7 +35,18 @@ export async function start(root, hooks = {}) {
 
   /* ---------- physics world ---------- */
   const world = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
-  world.broadphase = new CANNON.NaiveBroadphase();   // SAP only re-sorts on add/remove here, so far-off props were missed
+  // Hundreds of props stand still almost all the time: only test the bodies that are moving, against everything.
+  // (Naive tests every pair, which grew to ~95k checks a substep; SAP only re-sorts on add/remove here, so far-off props were missed.)
+  class ActiveBroadphase extends CANNON.NaiveBroadphase {
+    collisionPairs(w, p1, p2) {
+      const bodies = w.bodies, n = bodies.length, S = CANNON.Body.STATIC, Z = CANNON.Body.SLEEPING, live = b => b.type !== S && b.sleepState !== Z;
+      for (let i = 0; i < n; i++) { const bi = bodies[i]; if (!live(bi)) continue;
+        for (let j = 0; j < n; j++) { if (j === i) continue; const bj = bodies[j];
+          if (j < i && live(bj)) continue;   // that pair was already tested from j
+          if (this.needBroadphaseCollision(bi, bj)) this.intersectionTest(bi, bj, p1, p2); } }
+    }
+  }
+  world.broadphase = new ActiveBroadphase();
   world.allowSleep = true;
   const groundMat = new CANNON.Material('ground'), propMat = new CANNON.Material('prop'), ballMat = new CANNON.Material('ball');
   world.defaultContactMaterial.friction = .35; world.defaultContactMaterial.restitution = .15;
@@ -1166,14 +1177,15 @@ export async function start(root, hooks = {}) {
 
   /* ---------- sound: everything is synthesised with Web Audio, no files ----------
      engine (two detuned oscillators + road noise), a tyre squeal loop, and one-shot effects */
+  const VOL = .3;   // master volume: the engine is company, not the point
   let audio = null, muted = localStorage.getItem('njr-game-mute') === '1';
   const muteBtn = $('.g-mute');
-  const setMute = m => { muted = m; localStorage.setItem('njr-game-mute', m ? '1' : '0'); muteBtn.textContent = m ? '声音：关' : '声音：开'; muteBtn.setAttribute('aria-pressed', !m); if (audio) audio.out.gain.setTargetAtTime(m ? 0 : .5, audio.ctx.currentTime, .05); };
+  const setMute = m => { muted = m; localStorage.setItem('njr-game-mute', m ? '1' : '0'); muteBtn.textContent = m ? '声音：关' : '声音：开'; muteBtn.setAttribute('aria-pressed', !m); if (audio) audio.out.gain.setTargetAtTime(m ? 0 : VOL, audio.ctx.currentTime, .05); };
   try {
     const ctx = new AudioContext(), out = ctx.createGain(), comp = ctx.createDynamicsCompressor(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
     comp.threshold.value = -14; comp.ratio.value = 4;
-    lp.type = 'lowpass'; lp.frequency.value = 600; g.gain.value = .06; out.gain.value = muted ? 0 : .5;
-    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(); o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = 48; o2.frequency.value = 24.5;
+    lp.type = 'lowpass'; lp.frequency.value = 600; g.gain.value = .06; out.gain.value = muted ? 0 : VOL;
+    const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(); o1.type = 'sawtooth'; o2.type = 'triangle'; o1.frequency.value = 48; o2.frequency.value = 24.5;
     o1.connect(lp); o2.connect(lp); lp.connect(g); g.connect(out); out.connect(comp); comp.connect(ctx.destination); o1.start(); o2.start();
     const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0);
     for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
@@ -1290,6 +1302,7 @@ export async function start(root, hooks = {}) {
 
   /* ---------- loop ---------- */
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmpV = new THREE.Vector3(), up = new CANNON.Vec3(), fwdV = new CANNON.Vec3();
+  const STICK_SIGN = 1;
   let steer = 0, last = performance.now(), flipT = 0, raf = 0, firstFrame = true, puffAcc = 0, skidAcc = 0;
   const loop = now => {
     raf = requestAnimationFrame(loop);
@@ -1302,13 +1315,20 @@ export async function start(root, hooks = {}) {
 
     // controls → forces
     if (overboard) keys.clear();   // over the fence: no more driving
-    const kUp = keys.has('w') || keys.has('arrowup') || touch.y < -.25, kDown = keys.has('s') || keys.has('arrowdown') || touch.y > .35;
+    const stickMag = Math.hypot(touch.x, touch.y);
+    const kUp = keys.has('w') || keys.has('arrowup') || stickMag > .25, kDown = keys.has('s') || keys.has('arrowdown');
     const kL = keys.has('a') || keys.has('arrowleft'), kR = keys.has('d') || keys.has('arrowright');
     const hand = keys.has(' ') || touch.brake, boost = keys.has('shift') || touch.boost;
     chassis.quaternion.vmult(new CANNON.Vec3(0, 0, 1), fwdV);
     const speed = chassis.velocity.dot(fwdV);   // signed, forward > 0
     const absV = Math.abs(speed);
-    const steerIn = touch.x ? -touch.x : (kL ? 1 : 0) - (kR ? 1 : 0);
+    // the stick points where the nose should go, in screen terms: turn towards it and drive
+    let steerIn = (kL ? 1 : 0) - (kR ? 1 : 0);
+    if (stickMag > .25) {
+      const dx = -CAMF.z * touch.x - CAMF.x * touch.y, dz = CAMF.x * touch.x - CAMF.z * touch.y;   // screen right / up, laid on the ground
+      const ang = Math.atan2(fwdV.z * dx - fwdV.x * dz, fwdV.x * dx + fwdV.z * dz);
+      steerIn = THREE.MathUtils.clamp(STICK_SIGN * ang * 2.2, -1, 1);
+    }
     const maxSteer = THREE.MathUtils.lerp(.62, .22, Math.min(absV / 20, 1));
     steer += (steerIn * maxSteer - steer) * (1 - Math.exp(-dt * 10));
     vehicle.setSteeringValue(steer, 0); vehicle.setSteeringValue(steer, 1);
@@ -1531,10 +1551,10 @@ export async function start(root, hooks = {}) {
       const rpm = Math.min(absV / 27, 1), t = audio.ctx.currentTime;
       audio.o1.frequency.setTargetAtTime(48 + rpm * 110 + (kUp ? 12 : 0), t, .08);
       audio.o2.frequency.setTargetAtTime(24.5 + rpm * 55, t, .08);
-      audio.lp.frequency.setTargetAtTime(380 + rpm * 1400 + (kUp ? 300 : 0), t, .1);
-      audio.g.gain.setTargetAtTime(.035 + rpm * .05 + (kUp ? .02 : 0), t, .1);
-      audio.road.g.gain.setTargetAtTime(onGround ? rpm * .07 : 0, t, .15); audio.road.f.frequency.setTargetAtTime(180 + rpm * 900, t, .15);
-      const sq = onGround && sliding && absV > 3; audio.skid.g.gain.setTargetAtTime(sq ? Math.min(.16, .04 + absV * .006) : 0, t, sq ? .04 : .09);
+      audio.lp.frequency.setTargetAtTime(260 + rpm * 700 + (kUp ? 120 : 0), t, .1);
+      audio.g.gain.setTargetAtTime(.012 + rpm * .028 + (kUp ? .008 : 0), t, .1);
+      audio.road.g.gain.setTargetAtTime(onGround ? rpm * .035 : 0, t, .15); audio.road.f.frequency.setTargetAtTime(180 + rpm * 900, t, .15);
+      const sq = onGround && sliding && absV > 3; audio.skid.g.gain.setTargetAtTime(sq ? Math.min(.07, .02 + absV * .003) : 0, t, sq ? .04 : .09);
       audio.skid.f.frequency.setTargetAtTime(1400 + absV * 25, t, .1);
     }
 
@@ -1576,7 +1596,7 @@ export async function start(root, hooks = {}) {
     renderer.render(scene, camera);
   };
   raf = requestAnimationFrame(loop);
-  say('WASD 或方向键开车<small>M 打开地图，14 个地点、10 个彩蛋等你找</small>', 3600);
+  say((matchMedia('(pointer: coarse)').matches ? '摇杆指向哪，车头就开向哪' : 'WASD 或方向键开车') + '<small>M 打开地图，14 个地点、10 个彩蛋等你找</small>', 3600);
 
   /* ---------- teardown ---------- */
   return function stop() {
