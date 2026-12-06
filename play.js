@@ -1,7 +1,7 @@
 /* Playground — drive a little car around NJR's island.
    three.js renders, cannon-es simulates. A raycast vehicle (suspension, grip, handbrake drift), knockable props and street lamps,
-   a 100 m strip timed against NJR's 11"78, a football pitch with a goal, kickers, a drift pad, and four buildings that
-   project NJR's work, music, contacts and story as holograms when the car parks at the door.
+   a ring road with a timed lap, a 100 m strip timed against NJR's 11"78, a football pitch, a jump, a drift pad, bowling, a giant piano,
+   reverse parking, a lighthouse, ten easter eggs, and four buildings that project NJR's work, music, contacts and story as holograms.
    Loaded on demand by index.html: start(root, hooks) builds everything; the returned stop() tears it all down. */
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
@@ -44,30 +44,59 @@ export async function start(root, hooks = {}) {
   world.addContactMaterial(new CANNON.ContactMaterial(propMat, ballMat, { friction: .3, restitution: .5 }));
 
   // boxes, not planes: SAP broadphase misses infinite planes in ray queries, which the wheels rely on
-  const ground = new CANNON.Body({ mass: 0, material: groundMat, shape: new CANNON.Box(new CANNON.Vec3(140, 1, 140)) });
+  // the ground ends at the island's edge: past the sand there is only sea
+  const ground = new CANNON.Body({ mass: 0, material: groundMat, shape: new CANNON.Box(new CANNON.Vec3(143.2, 1, 143.2)) });
   ground.position.set(0, -1, 0); world.addBody(ground);
-  // the play area is an island 200 m across: open lawns inside a white fence, a sandy rim, then the sea. The walls stand exactly where the fence is.
-  const HALF = 100, FENCE = HALF + .7, EDGE = HALF + 3.2;
-  [[0, -FENCE, FENCE + .3, .25], [0, FENCE, FENCE + .3, .25], [-FENCE, 0, .25, FENCE + .3], [FENCE, 0, .25, FENCE + .3]].forEach(([x, z, hx, hz]) => {
+  // the play area is an island 280 m across: open lawns inside a white fence, a sandy rim, then the sea. The walls stand exactly where the fence is;
+  // the car that touches one goes over the fence and into the sea, and that ends the drive
+  const HALF = 140, FENCE = HALF + .7, EDGE = HALF + 3.2, fences = [];
+  [[0, -FENCE, FENCE + .3, .25, 0, -1], [0, FENCE, FENCE + .3, .25, 0, 1], [-FENCE, 0, .25, FENCE + .3, -1, 0], [FENCE, 0, .25, FENCE + .3, 1, 0]].forEach(([x, z, hx, hz, nx, nz]) => {
     const w = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(hx, 4, hz)) });
-    w.position.set(x, 4, z); world.addBody(w);
+    w.position.set(x, 4, z); w.fence = [nx, nz]; world.addBody(w); fences.push(w);
   });
-  // two-lane roads: an avenue from the 100 m strip down to the pitch, a boulevard across, and a road along each side out to the buildings
-  const ROADS = [[[0, -86], [0, 76]], [[-55, 0], [55, 0]], [[-55, -45], [-55, 45]], [[55, -45], [55, 45]]], RW = 4.4, WALK = 1.4;
+  // two-lane roads: a ring road round the island (the lap race), an avenue and a boulevard crossing at the plaza,
+  // a road on each side out to the buildings, and short spurs to the lighthouse and the bowling alley
+  const RING = 95;
+  const ROADS = [[[0, -114], [0, 110]], [[-RING, 0], [RING, 0]],
+    [[-55, -50], [-55, 50]], [[55, -50], [55, 50]], [[91, -91], [116, -116]]], RW = 4.4, WALK = 1.4;
+  // the ring road is the race circuit: one closed curve round the island with S-bends, a chicane and a hairpin out to the east shore.
+  // It runs anticlockwise on the map (south side west to east), which is the race direction the arrows show.
+  const CIRCUIT = (() => {
+    const ctrl = [[-91, 91], [-55, 95], [-30, 95], [-8, 95], [16, 95], [32, 86], [48, 99], [64, 88], [80, 95], [91, 88],
+      [95, 66], [97, 52], [108, 45], [124, 45], [131.5, 42], [133, 38], [131.5, 34], [124, 31], [110, 31], [99, 24], [95, 0],
+      [95, -28], [87, -48], [101, -68], [91, -91], [62, -95], [38, -88], [14, -100], [-10, -93], [-30, -100], [-58, -89], [-91, -91],
+      [-95, -66], [-86, -46], [-103, -22], [-95, 0], [-88, 20], [-95, 40], [-96, 66]];
+    const curve = new THREE.CatmullRomCurve3(ctrl.map(([x, z]) => new THREE.Vector3(x, 0, z)), true, 'centripetal');
+    const len = curve.getLength(), n = Math.round(len / 2.5), pts = curve.getSpacedPoints(n).slice(0, n).map(v => [v.x, v.z]);
+    return { pts, n, len, step: len / n };
+  })();
+  const RINGSEG = CIRCUIT.pts.map((p, i) => [p, CIRCUIT.pts[(i + 1) % CIRCUIT.n]]);
+  const SEGS = ROADS.concat(RINGSEG);
   const segD = (x, z, [[ax, az], [bx, bz]]) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - ax - t * dx, z - az - t * dz); };
-  const roadD = (x, z) => Math.min(...ROADS.map(r => segD(x, z, r)));
+  const roadD = (x, z) => { let d = 1e9; for (const r of SEGS) { const e = segD(x, z, r); if (e < d) d = e; } return d; };
+  // the circuit at sample i: position, unit tangent (race direction), and the left-hand normal
+  const ringAt = i => { const n = CIRCUIT.n; i = (i % n + n) % n; const a = CIRCUIT.pts[(i - 1 + n) % n], b = CIRCUIT.pts[(i + 1) % n], p = CIRCUIT.pts[(i % n + n) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    return { x: p[0], z: p[1], tx: (b[0] - a[0]) / l, tz: (b[1] - a[1]) / l }; };
+  const ringNear = (x, z) => { let bi = 0, bd = 1e9; CIRCUIT.pts.forEach(([px, pz], i) => { const d = (px - x) ** 2 + (pz - z) ** 2; if (d < bd) { bd = d; bi = i; } }); return bi; };
   const PLAZA = { x: 0, z: 0, r: 8 };
   // the four buildings sit far apart, one in each corner of the road grid; each has a parking bay at its door. size = [width, depth, height]
   const SITES = [
-    { id: 'work', name: '作品 · 工作室', sign: '作品 · 工作室', hint: '下一个作品', bay: [-55, -45], b: [-55, -51.8], size: [8, 5.6, 3.6], kind: 'studio', col: C.klein },
-    { id: 'music', name: '单曲循环 · 唱片店', sign: '单曲循环', hint: '下一首', bay: [55, -45], b: [55, -51.8], size: [7.4, 5.6, 3.4], kind: 'records', col: C.coral },
-    { id: 'contact', name: '联系 · 邮局', sign: '联系 · 邮局', hint: '复制高亮的这一行', bay: [55, 45], b: [55, 51.8], size: [8, 5.6, 3.4], kind: 'post', col: 0x2f7d4f },
-    { id: 'about', name: '关于 · 小屋', sign: '关于 NJR', hint: '翻页', bay: [-55, 45], b: [-55, 51.8], size: [7, 6, 2.8], kind: 'home', col: 0xb4553c }
+    { id: 'work', name: '作品 · 工作室', sign: '作品 · 工作室', hint: '下一个作品', bay: [-55, -50], b: [-55, -56.8], size: [8, 5.6, 3.6], kind: 'studio', col: C.klein },
+    { id: 'music', name: '单曲循环 · 唱片店', sign: '单曲循环', hint: '下一首', bay: [55, -50], b: [55, -56.8], size: [7.4, 5.6, 3.4], kind: 'records', col: C.coral },
+    { id: 'contact', name: '联系 · 邮局', sign: '联系 · 邮局', hint: '复制高亮的这一行', bay: [55, 50], b: [55, 56.8], size: [8, 5.6, 3.4], kind: 'post', col: 0x2f7d4f },
+    { id: 'about', name: '关于 · 小屋', sign: '关于 NJR', hint: '翻页', bay: [-55, 50], b: [-55, 56.8], size: [7, 6, 2.8], kind: 'home', col: 0xb4553c }
   ];
   SITES.forEach(st => { const fx = st.bay[0] - st.b[0], fz = st.bay[1] - st.b[1], l = Math.hypot(fx, fz); st.f = [fx / l, fz / l]; st.yaw = Math.atan2(fx / l, fz / l); });
-  // places to play on the open lawns: kickers to jump off, and an asphalt pad to drift on
-  const RAMPS = [[-28, -28, .7], [-30, 30, Math.PI - .5], [30, 32, -Math.PI / 2], [-78, -8, 0]];
-  const PAD = { x: 22, z: -58, r: 15 };
+  // places to play: one in every gap of the road grid, and more out between the ring road and the shore
+  const PAD = { x: 25, z: -45, r: 15 };                                    // drift pad
+  const JUMP = { x: -28, z: -40, w: 2.8, L: 4.6, h: 2.1 };                 // one big jump, run-up from the boulevard, landing to the north
+  JUMP.lip = JUMP.z - JUMP.L;
+  const BOWL = { z: 30, x0: -86, x1: -61, w: 7, head: -69, d: 1 };       // bowling: the car is the ball, rolling east off the circuit (away from the shore)
+  const PIANO = { x: 28, z: 40, kw: 2.6, len: 10 }; PIANO.x0 = PIANO.x - PIANO.kw * 3.5;
+  const PARK = { x: -118, z: 80 };                                         // reverse into the box, nose out
+  const LAP = (() => { const i = ringNear(-30, 95), r = ringAt(i); return { i, ...r }; })();   // start / finish line of the circuit
+  const CP_N = 8, CPS = Array.from({ length: CP_N - 1 }, (_, k) => (LAP.i + Math.round((k + 1) * CIRCUIT.n / CP_N)) % CIRCUIT.n);   // checkpoints, in race order
+  const LIGHT = { x: 122, z: -122 };                                       // lighthouse on the north-east point
   const CAMF = { x: -9 / Math.hypot(9, 11), z: -11 / Math.hypot(9, 11) };   // where the camera looks, flattened on the ground
 
   /* ---------- ground: mown lawn, the sandy rim, the sea ---------- */
@@ -138,7 +167,14 @@ export async function start(root, hooks = {}) {
     const tarM = new THREE.MeshStandardMaterial({ color: 0x4a4d53, roughness: .95 });
     const band = ([ax, az], [bx, bz], w, y, m, ext = 0) => { const L = Math.hypot(bx - ax, bz - az), o = new THREE.Mesh(new THREE.PlaneGeometry(w, L + ext * 2), m);
       flat(o, (ax + bx) / 2, (az + bz) / 2, Math.atan2(-(bx - ax), -(bz - az)), y); o.receiveShadow = true; return o; };
-    ROADS.forEach(([a, b]) => { band(a, b, RW + WALK * 2 + .4, .006, kerbM, WALK + .2); band(a, b, RW + WALK * 2, .010, walkM, WALK); band(a, b, RW, .016, tarM); });
+    ROADS.forEach(([a, b]) => { band(a, b, RW + WALK * 2 + .4, .006, kerbM, WALK + .2); band(a, b, RW + WALK * 2, .010, walkM, WALK); band(a, b, RW, .016, tarM, RW / 2); });
+    // the circuit as one ribbon per layer, following the curve
+    const ribbon = (w, y, m, off = 0) => { const n = CIRCUIT.n, pos = new Float32Array((n + 1) * 6), idx = [];
+      for (let i = 0; i <= n; i++) { const r = ringAt(i % n), nx = -r.tz, nz = r.tx; [-1, 1].forEach((sd, k) => { const o = off + sd * w / 2; pos.set([r.x + nx * o, y, r.z + nz * o], i * 6 + k * 3); }); }
+      for (let i = 0; i < n; i++) { const a = i * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); }
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
+      m.side = THREE.DoubleSide; const o = new THREE.Mesh(geo, m); o.receiveShadow = true; scene.add(o); return o; };
+    ribbon(RW + WALK * 2 + .4, .006, kerbM); ribbon(RW + WALK * 2, .010, walkM); ribbon(RW, .016, tarM);
     // parking bays: a widened patch of asphalt at the end of each spur, a white U and a P
     const white = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .85, depthWrite: false });
     SITES.forEach(st => {
@@ -151,15 +187,27 @@ export async function start(root, hooks = {}) {
       flat(p, ...at(0, .4), rot + Math.PI, .023);
     });
     // lane markings: dashed yellow centre lines and white edge lines, left out wherever another road, the plaza or a bay is underneath
-    const clear = (x, z, i) => Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + .6 && ROADS.every((r, k) => k === i || segD(x, z, r) > RW / 2 + .5)
+    const clear = (x, z, i) => Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + .6 && ROADS.every((r, k) => k === i || segD(x, z, r) > RW / 2 + .5) && (i === -1 || RINGSEG.every(r => segD(x, z, r) > RW / 2 + .5))
       && SITES.every(st => Math.hypot(x - st.bay[0], z - st.bay[1]) > 3.6);
-    const dash = [], edge = [];
+    const dash = [], edge = [], edge2 = [];
     ROADS.forEach(([[ax, az], [bx, bz]], i) => { const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L, yaw = Math.atan2(ux, uz);
       for (let t = 1.5; t < L - 1; t += 3.2) { const x = ax + ux * t, z = az + uz * t; if (clear(x, z, i)) dash.push([x, z, yaw]); }
       for (let t = .5; t < L; t += 1) for (const sd of [-1, 1]) { const o = sd * (RW / 2 - .28), x = ax + ux * t - uz * o, z = az + uz * t + ux * o; if (clear(x, z, i) && clear(ax + ux * t, az + uz * t, i)) edge.push([x, z, yaw]); } });
+    for (let i = 0; i < CIRCUIT.n; i++) { const r = ringAt(i), yaw = Math.atan2(r.tx, r.tz);
+      if (i % 2 === 0 && clear(r.x, r.z, -1)) dash.push([r.x, r.z, yaw]);
+    }
+    // the circuit's edge lines: one continuous strip per side, broken only where another road joins
+    { const edgeM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .75, depthWrite: false, side: THREE.DoubleSide }), n = CIRCUIT.n, ok = [];
+      for (let i = 0; i < n; i++) { const r = ringAt(i); ok.push(clear(r.x, r.z, -1)); }
+      let s0 = ok.indexOf(false); if (s0 < 0) s0 = 0;
+      for (const sd of [-1, 1]) { const o = sd * (RW / 2 - .28); let run = [];
+        const flush = () => { if (run.length > 1) { const pos = new Float32Array(run.length * 6), idx = [];
+            run.forEach((i, k) => { const r = ringAt(i); [-.05, .05].forEach((w, j) => pos.set([r.x - r.tz * (o + w), .021, r.z + r.tx * (o + w)], k * 6 + j * 3)); if (k) { const a = (k - 1) * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } });
+            const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setIndex(idx); const m = new THREE.Mesh(geo, edgeM); m.renderOrder = 1; scene.add(m); } run = []; };
+        for (let k = 1; k <= n + 1; k++) { const i = (s0 + k) % n; if (ok[i]) run.push(i); else flush(); } flush(); } }
     const marks = (pts, w, len, color, op) => { const geo = new THREE.PlaneGeometry(w, len); geo.rotateX(-Math.PI / 2);
       const im = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color, transparent: true, opacity: op, depthWrite: false }), pts.length), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
-      pts.forEach(([x, z, yaw], k) => im.setMatrixAt(k, m4.compose(v.set(x, .02, z), q.setFromAxisAngle(up, yaw), one))); im.renderOrder = 1; scene.add(im); };
+      pts.forEach(([x, z, yaw, l], k) => im.setMatrixAt(k, m4.compose(v.set(x, .02, z), q.setFromAxisAngle(up, yaw), l ? new THREE.Vector3(1, 1, l) : one))); im.renderOrder = 1; scene.add(im); };
     marks(dash, .15, 1.7, 0xe9c46a, .95); marks(edge, .1, 1.02, 0xffffff, .75);
     // the plaza: paving in rings, with NJR painted in the middle
     flat(new THREE.Mesh(new THREE.CircleGeometry(PLAZA.r + .35, 64), kerbM), PLAZA.x, PLAZA.z, 0, .019).receiveShadow = true;
@@ -214,17 +262,13 @@ export async function start(root, hooks = {}) {
     const num = label('11', { size: 120, color: '#ffd27a', font: '"Permanent Marker", sans-serif', w: 256, h: 160 });
     num.scale.setScalar(.28); num.rotation.x = -Math.PI / 2 + .2; num.position.set(0, .315, .82); car.add(num);
     car.userData.paint = { bodyM, stripeM, wingM, stripe };
-    // headlight beams painted on the ground in front of the car
-    const beamTex = (() => {
-      const cv = document.createElement('canvas'); cv.width = 128; cv.height = 256; const g = cv.getContext('2d');
-      const lin = g.createLinearGradient(0, 256, 0, 0); lin.addColorStop(0, 'rgba(255,246,200,.85)'); lin.addColorStop(1, 'rgba(255,246,200,0)');
-      g.fillStyle = lin; g.beginPath(); g.moveTo(52, 256); g.lineTo(76, 256); g.lineTo(128, 0); g.lineTo(0, 0); g.closePath(); g.fill();
-      return new THREE.CanvasTexture(cv);
-    })();
-    const beamM = new THREE.MeshBasicMaterial({ map: beamTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: .55 });
-    car.userData.lamps = { lightM, tailM, beamM };
-    [-.44, .44].forEach(x => { const b = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 3.2), beamM); b.rotation.x = -Math.PI / 2; b.position.set(x, -.5, 2.75); b.renderOrder = 2; car.add(b); car.userData.beams = (car.userData.beams || []).concat(b); });
-    shadowy(car); car.userData.beams.forEach(b => { b.castShadow = b.receiveShadow = false; }); num.castShadow = false; scene.add(car);
+    // real headlights: two spotlights in the lamps, aimed down the road ahead, so the light falls on whatever is actually in front;
+    // white reversing lamps in the tail bar
+    const revM = mat(0xeeeeee, { emissive: 0xffffff, emissiveIntensity: 0 });
+    [-.36, .36].forEach(x => part(new THREE.BoxGeometry(.14, .05, .045), revM, x, .225, -1.236));
+    const heads = [-.42, .42].map(x => { const sl = new THREE.SpotLight(0xfff1d6, 0, 40, .36, .75, .9); sl.position.set(x, .16, 1.22); sl.target.position.set(x * 3, -.9, 18); car.add(sl, sl.target); return sl; });
+    car.userData.lamps = { lightM, tailM, revM, heads };
+    shadowy(car); num.castShadow = false; scene.add(car);
   }
   const chassis = new CANNON.Body({ mass: 150, material: propMat });
   chassis.addShape(new CANNON.Box(new CANNON.Vec3(.62, .22, 1.15)), new CANNON.Vec3(0, .12, 0));
@@ -279,11 +323,11 @@ export async function start(root, hooks = {}) {
     b.addShape(new CANNON.Cylinder(.08, .28, .8, 8)); b.addShape(new CANNON.Box(new CANNON.Vec3(.3, .03, .3)), new CANNON.Vec3(0, -.37, 0));
     b.position.set(x, .41, z); b.sfx = 'cone'; b.sleep(); link(g, b);
   };
-  for (let i = 0; i < 7; i++) cone(12 + i * 6, -78.5 + (i % 2) * 1.6);
+  for (let i = 0; i < 7; i++) cone(12 + i * 6, -108.5 + (i % 2) * 1.6);
   for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; cone(PAD.x + Math.cos(a) * 2.2, PAD.z + Math.sin(a) * 2.2); }
 
   /* ---------- the 100 m strip: drive it and get timed against 11"78 ---------- */
-  const STRIP = { x0: -50, x1: 50, z: -89, w: 6 };
+  const STRIP = { x0: -50, x1: 50, z: -117, w: 6 };
   const strip = new THREE.Mesh(new THREE.PlaneGeometry(STRIP.x1 - STRIP.x0 + 8, STRIP.w), mat(C.track, { flatShading: false, roughness: .95 }));
   flat(strip, 0, STRIP.z, 0, .025); strip.receiveShadow = true;
   for (let k = 1; k < 4; k++) { const l = new THREE.Mesh(new THREE.PlaneGeometry(STRIP.x1 - STRIP.x0 + 8, .05), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .6 })); flat(l, 0, STRIP.z - STRIP.w / 2 + k * STRIP.w / 4, 0, .027); }
@@ -297,7 +341,7 @@ export async function start(root, hooks = {}) {
   flat(label('100 米 · NJR 最好成绩 11"78', { size: 54, color: '#b0402c', w: 900 }), -26, STRIP.z + STRIP.w / 2 + 1.4, 0, .03);
 
   /* ---------- football: a pitch, a goal and a ball ---------- */
-  const PITCH = { x: 0, z: 86, w: 30, h: 17 };
+  const PITCH = { x: 0, z: 122, w: 30, h: 17 };
   {
     const lineM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .8 });
     const turfTex = (() => { const cv = document.createElement('canvas'); cv.width = 280; cv.height = 8; const g = cv.getContext('2d');
@@ -384,24 +428,31 @@ export async function start(root, hooks = {}) {
     flat(hl, st.bay[0], st.bay[1], 0, .03); pads.find(p => p.id === st.id).hl = hl;
   });
 
-  /* ---------- kickers: concrete wedges to jump off ---------- */
+  const anims = [];   // (dt, t) → void, run every frame
+  /* ---------- the jump: a run-up, one big ramp, and a landing strip marked every 5 m ---------- */
   {
-    const rampM = mat(0xe9e5dc), slopeM = mat(C.coral), hazM = mat(0xffd27a);
-    RAMPS.forEach(([x, z, yaw]) => {
-      const w = 2.3, L = 3.8, h = 1.25;   // half width, half length, height at the lip
-      const V = [[-w, 0, -L], [w, 0, -L], [w, 0, L], [-w, 0, L], [-w, h, L], [w, h, L]], F = [[0, 1, 2, 3], [3, 2, 5, 4], [0, 4, 5, 1], [0, 3, 4], [1, 5, 2]];
-      // physics: a tilted slab for the slope (the wheels' rays hit boxes reliably) and a block under the lip
-      const a0 = Math.atan2(h, L * 2), T = .2, body = new CANNON.Body({ mass: 0, material: groundMat });
-      const tilt = new CANNON.Quaternion(); tilt.setFromEuler(-a0, 0, 0);
-      body.addShape(new CANNON.Box(new CANNON.Vec3(w, T, Math.hypot(L * 2, h) / 2)), new CANNON.Vec3(0, h / 2 - T * Math.cos(a0), T * Math.sin(a0)), tilt);
-      body.addShape(new CANNON.Box(new CANNON.Vec3(w, (h - .45) / 2, .7)), new CANNON.Vec3(0, (h - .45) / 2, L - .7));
-      body.position.set(x, 0, z); body.quaternion.setFromEuler(0, yaw, 0); world.addBody(body);
-      const tri = (m, faces) => { const p = []; faces.forEach(f => { for (let k = 1; k < f.length - 1; k++) p.push(...V[f[0]], ...V[f[k]], ...V[f[k + 1]]); });
-        const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.computeVertexNormals(); return new THREE.Mesh(geo, m); };
-      const g = new THREE.Group(); g.add(tri(rampM, [F[1], F[3], F[4]]), tri(slopeM, [F[2]]));
-      const a = Math.atan2(h, L * 2), lip = new THREE.Mesh(new THREE.BoxGeometry(w * 2 + .02, .03, .5), hazM); lip.rotation.x = -a; lip.position.set(0, h * (2 * L - .26) / (2 * L) + .02, L - .26); g.add(lip);
-      g.position.set(x, 0, z); g.rotation.y = yaw; shadowy(g); scene.add(g);
-    });
+    const tar = new THREE.MeshStandardMaterial({ color: 0x4a4d53, roughness: .95 }), white = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .8, depthWrite: false });
+    const runFrom = -3.6, runTo = JUMP.z + JUMP.L, land0 = JUMP.lip - 2, land1 = JUMP.lip - 42;
+    flat(new THREE.Mesh(new THREE.PlaneGeometry(7, runFrom - runTo), tar), JUMP.x, (runFrom + runTo) / 2, 0, .013).receiveShadow = true;
+    flat(new THREE.Mesh(new THREE.PlaneGeometry(13, land0 - land1), tar), JUMP.x, (land0 + land1) / 2, 0, .013).receiveShadow = true;
+    for (const d of [10, 15, 20, 22, 25, 30, 35, 40]) {
+      flat(new THREE.Mesh(new THREE.PlaneGeometry(13, d === 22 ? .3 : d % 10 ? .1 : .22), d === 22 ? new THREE.MeshBasicMaterial({ color: 0xffd27a }) : white), JUMP.x, JUMP.lip - d, 0, .02);
+      flat(label(`${d} 米`, { size: 64, color: d === 22 ? '#ffd27a' : 'rgba(255,255,255,.9)', w: 256, h: 100 }), JUMP.x + (d === 22 ? -8.6 : 8.6), JUMP.lip - d, 0, .02).scale.setScalar(.8);
+    }
+    flat(label('飞跃台', { size: 90, color: 'rgba(255,255,255,.9)' }), JUMP.x, runTo + 6, 0, .02).scale.setScalar(.9);
+    const { w, L, h } = JUMP, rampM = mat(0xe9e5dc), slopeM = mat(C.coral), hazM = mat(0xffd27a);
+    const V = [[-w, 0, -L], [w, 0, -L], [w, 0, L], [-w, 0, L], [-w, h, L], [w, h, L]], F = [[0, 1, 2, 3], [3, 2, 5, 4], [0, 4, 5, 1], [0, 3, 4], [1, 5, 2]];
+    // physics: a tilted slab for the slope (the wheels' rays hit boxes reliably) and a block under the lip
+    const a0 = Math.atan2(h, L * 2), T = .2, body = new CANNON.Body({ mass: 0, material: groundMat });
+    const tilt = new CANNON.Quaternion(); tilt.setFromEuler(-a0, 0, 0);
+    body.addShape(new CANNON.Box(new CANNON.Vec3(w, T, Math.hypot(L * 2, h) / 2)), new CANNON.Vec3(0, h / 2 - T * Math.cos(a0), T * Math.sin(a0)), tilt);
+    body.addShape(new CANNON.Box(new CANNON.Vec3(w, (h - .45) / 2, .9)), new CANNON.Vec3(0, (h - .45) / 2, L - .9));
+    body.position.set(JUMP.x, 0, JUMP.z); body.quaternion.setFromEuler(0, Math.PI, 0); world.addBody(body);
+    const tri = (m, faces) => { const p = []; faces.forEach(f => { for (let k = 1; k < f.length - 1; k++) p.push(...V[f[0]], ...V[f[k]], ...V[f[k + 1]]); });
+      const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); geo.computeVertexNormals(); return new THREE.Mesh(geo, m); };
+    const g = new THREE.Group(); g.add(tri(rampM, [F[1], F[3], F[4]]), tri(slopeM, [F[2]]));
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(w * 2 + .02, .03, .5), hazM); lip.rotation.x = -a0; lip.position.set(0, h * (2 * L - .26) / (2 * L) + .02, L - .26); g.add(lip);
+    g.position.set(JUMP.x, 0, JUMP.z); g.rotation.y = Math.PI; shadowy(g); scene.add(g);
   }
   /* ---------- the drift pad: a big disc of asphalt with a painted ring and pylons in the middle ---------- */
   {
@@ -410,6 +461,93 @@ export async function start(root, hooks = {}) {
     const lm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .75, depthWrite: false });
     [PAD.r - .6, 8, 3.4].forEach(r => flat(new THREE.Mesh(new THREE.RingGeometry(r - .07, r + .07, 72), lm), PAD.x, PAD.z, 0, .018));
     flat(label('漂移场', { size: 80, color: 'rgba(255,255,255,.85)' }), PAD.x, PAD.z + 11.4, 0, .02).scale.setScalar(1.1);
+  }
+  /* ---------- bowling: a wooden lane with gutters, ten pins, and the car is the ball ---------- */
+  const pins = [];
+  {
+    const L = Math.abs(BOWL.x0 - BOWL.x1), cx = (BOWL.x0 + BOWL.x1) / 2;
+    const wood = (() => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 64; const g = cv.getContext('2d');
+      for (let i = 0; i < 16; i++) { g.fillStyle = ['#d9a86c', '#cf9c5f', '#e0b47a', '#d4a266'][i % 4]; g.fillRect(0, i * 4, 256, 4); }
+      g.fillStyle = 'rgba(80,40,10,.25)'; for (let i = 0; i < 40; i++) g.fillRect(Math.random() * 256, Math.floor(Math.random() * 16) * 4, 30, 1);
+      const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = THREE.RepeatWrapping; t.repeat.set(4, 1); return t; })();
+    flat(new THREE.Mesh(new THREE.PlaneGeometry(L, BOWL.w), new THREE.MeshStandardMaterial({ map: wood, roughness: .45 })), cx, BOWL.z, 0, .03).receiveShadow = true;
+    const gutM = new THREE.MeshStandardMaterial({ color: 0x2b2e34, roughness: .6 });
+    [-1, 1].forEach(sd => flat(new THREE.Mesh(new THREE.PlaneGeometry(L, .7), gutM), cx, BOWL.z + sd * (BOWL.w / 2 + .35), 0, .029).receiveShadow = true);
+    const lm = new THREE.MeshBasicMaterial({ color: 0x8a2a1a, transparent: true, opacity: .8, depthWrite: false });
+    flat(new THREE.Mesh(new THREE.PlaneGeometry(.12, BOWL.w), lm), BOWL.x0 + BOWL.d * 6, BOWL.z, 0, .035);   // foul line
+    for (let i = -2; i <= 2; i++) { const a = new THREE.Mesh(new THREE.CircleGeometry(.28, 3), lm); flat(a, BOWL.x0 + BOWL.d * (12 + Math.abs(i) * 1.2), BOWL.z + i * 1.1, -BOWL.d * Math.PI / 2, .035); }
+    flat(label('保龄球馆 · 一次撞倒 10 个瓶', { size: 64, color: '#8a2a1a', w: 900 }), BOWL.x0 + BOWL.d * 9, BOWL.z + BOWL.w / 2 + 2.4, 0, .03).scale.setScalar(.75);
+    // no rails and no back wall: nothing here can trap the car; scattered pins are set up again once the car leaves
+    // ten pins in a triangle, head pin towards the car
+    const prof = [[0, 0], [.17, 0], [.24, .2], [.29, .45], [.24, .72], [.13, .92], [.15, 1.06], [.17, 1.18], [.12, 1.3], [0, 1.34]].map(([r, y]) => new THREE.Vector2(r, y - .67));
+    const pinGeo = new THREE.LatheGeometry(prof, 14), pinM = mat(0xfdfcf7, { flatShading: false, roughness: .35 }), bandGeo = new THREE.CylinderGeometry(.135, .14, .06, 14), bandM = mat(0xc8102e);
+    for (let r = 0; r < 4; r++) for (let j = 0; j <= r; j++) {
+      const x = BOWL.head + BOWL.d * r * 1.15, z = BOWL.z + (j - r / 2) * 1.3, g = new THREE.Group(), body = new THREE.Mesh(pinGeo, pinM);
+      [.3, .4].forEach(y => { const bnd = new THREE.Mesh(bandGeo, bandM); bnd.position.y = y; g.add(bnd); }); g.add(body); shadowy(g);
+      const b = new CANNON.Body({ mass: .9, material: propMat, linearDamping: .2, angularDamping: .2 });
+      b.addShape(new CANNON.Cylinder(.17, .28, 1.34, 10)); b.position.set(x, .68, z); b.sfx = 'pin'; b.sleep(); link(g, b);
+      pins.push({ b, home: b.position.clone() });
+    }
+  }
+  /* ---------- the piano: seven giant keys on the lawn; drive across them ---------- */
+  const keyMats = [];
+  {
+    const { x0, z, kw, len } = PIANO;
+    flat(new THREE.Mesh(new THREE.PlaneGeometry(kw * 7 + 1.2, len + 1.2), new THREE.MeshStandardMaterial({ color: 0x16181d, roughness: .5 })), PIANO.x, z, 0, .014).receiveShadow = true;
+    for (let i = 0; i < 7; i++) {
+      const m = new THREE.MeshStandardMaterial({ color: 0xfdfcf7, roughness: .4, emissive: C.coral, emissiveIntensity: 0 }); keyMats.push(m);
+      flat(new THREE.Mesh(new THREE.PlaneGeometry(kw - .14, len), m), x0 + kw * (i + .5), z, 0, .018).receiveShadow = true;
+      flat(label('CDEFGAB'[i], { size: 70, color: 'rgba(11,31,58,.45)', font: '"OpenDyslexic", sans-serif', w: 128, h: 100 }), x0 + kw * (i + .5), z + len / 2 - 1, 0, .022).scale.setScalar(.8);
+    }
+    const blackM = new THREE.MeshStandardMaterial({ color: 0x0b0c10, roughness: .35 });
+    [1, 2, 4, 5, 6].forEach(i => flat(new THREE.Mesh(new THREE.PlaneGeometry(kw * .55, len * .58), blackM), x0 + kw * i, z - len * .21, 0, .022));
+    flat(label('钢琴广场 · 从左往右开过去', { size: 64, color: '#0b1f3a', w: 900 }), PIANO.x, z + len / 2 + 2.2, 0, .02).scale.setScalar(.8);
+  }
+  /* ---------- reverse parking: a painted box with a cone at each corner ---------- */
+  {
+    const white = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: .85, depthWrite: false });
+    flat(new THREE.Mesh(new THREE.PlaneGeometry(9, 12), new THREE.MeshStandardMaterial({ color: 0x4a4d53, roughness: .95 })), PARK.x, PARK.z + 2.5, 0, .013).receiveShadow = true;
+    [[-1.5, 0, .14, 4.6], [1.5, 0, .14, 4.6], [0, -2.3, 3.14, .14]].forEach(([x, z, w, h]) => flat(new THREE.Mesh(new THREE.PlaneGeometry(w, h), white), PARK.x + x, PARK.z + z, 0, .02));
+    [[-1.9, -2.7], [1.9, -2.7], [-1.9, 2.5], [1.9, 2.5]].forEach(([x, z]) => cone(PARK.x + x, PARK.z + z));
+    flat(label('倒车入库 · 车头朝外停稳', { size: 64, color: 'rgba(255,255,255,.9)', w: 800 }), PARK.x, PARK.z + 6.6, 0, .02).scale.setScalar(.75);
+  }
+  /* ---------- the lap race: a start / finish arch over the ring road ---------- */
+  {
+    const g = new THREE.Group(), postM = mat(0xfdfcf7), off = RW / 2 + WALK + .7, th = Math.atan2(-LAP.tz, LAP.tx);
+    [-1, 1].forEach(sd => { const p = new THREE.Mesh(new THREE.BoxGeometry(.4, 4.6, .4), postM); p.position.set(0, 2.3, sd * off); g.add(p);
+      const b = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(.2, 2.3, .2)) }); b.position.set(LAP.x - LAP.tz * sd * off, 2.3, LAP.z + LAP.tx * sd * off); b.quaternion.setFromEuler(0, th, 0); world.addBody(b); });
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(.3, .9, off * 2 + .4), mat(C.klein)); banner.position.y = 4.4; g.add(banner);
+    [1, -1].forEach(sd => { const t = label('环岛赛 · 起点 / 终点', { size: 60, color: '#ffffff', w: 760, h: 110 }); t.scale.setScalar(.85); t.rotation.y = sd * Math.PI / 2; t.position.set(sd * .16, 4.4, 0); g.add(t); });
+    g.position.set(LAP.x, 0, LAP.z); g.rotation.y = th; shadowy(g); scene.add(g);
+    const cv = document.createElement('canvas'); cv.width = 32; cv.height = 256; const c2 = cv.getContext('2d');
+    for (let r = 0; r < 16; r++) for (let c = 0; c < 2; c++) { c2.fillStyle = (r + c) % 2 ? '#111' : '#fff'; c2.fillRect(c * 16, r * 16, 16, 16); }
+    const t = new THREE.CanvasTexture(cv); t.magFilter = THREE.NearestFilter;
+    flat(new THREE.Mesh(new THREE.PlaneGeometry(.8, RW), new THREE.MeshBasicMaterial({ map: t })), LAP.x, LAP.z, th, .025);
+  }
+  /* ---------- the lighthouse on the north-east point: striped tower, a lantern, a beam that sweeps at night ---------- */
+  let beamM = null, lanternM = null;
+  {
+    flat(new THREE.Mesh(new THREE.CircleGeometry(9, 48), new THREE.MeshStandardMaterial({ color: 0xcdc8bc, roughness: 1 })), LIGHT.x, LIGHT.z, 0, .012).receiveShadow = true;
+    const stripes = (() => { const cv = document.createElement('canvas'); cv.width = 8; cv.height = 128; const g = cv.getContext('2d');
+      for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#fdfcf7' : '#c8102e'; g.fillRect(0, i * 16, 8, 16); } const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+    const g = new THREE.Group();
+    const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 2.3, 12, 24), new THREE.MeshStandardMaterial({ map: stripes, roughness: .6 })); tower.position.y = 6; g.add(tower);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 3.4, .8, 24), mat(0x8a8f99)); base.position.y = .4; g.add(base);
+    const deck = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, .25, 24), mat(0x2e333b)); deck.position.y = 12.1; g.add(deck);
+    lanternM = mat(0xfff1c2, { emissive: 0xffd88a, emissiveIntensity: .3, flatShading: false });
+    const lantern = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1.5, 16), lanternM); lantern.position.y = 13; g.add(lantern);
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(1.35, 1.2, 16), mat(0xc8102e)); cap.position.y = 14.35; g.add(cap);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(1, 1.9, .1), mat(0x2e333b)); door.position.set(0, 1.75, 2.15); door.rotation.x = -.07; g.add(door);
+    g.position.set(LIGHT.x, 0, LIGHT.z); g.rotation.y = Math.PI * .75; shadowy(g); lantern.castShadow = false; scene.add(g);
+    const b = new CANNON.Body({ mass: 0, shape: new CANNON.Cylinder(2.3, 3.4, 12, 12) }); b.position.set(LIGHT.x, 6, LIGHT.z); world.addBody(b);
+    // the beam: two long, faint cones from the lantern, turning slowly
+    const bt = (() => { const cv = document.createElement('canvas'); cv.width = 4; cv.height = 128; const g2 = cv.getContext('2d'), gr = g2.createLinearGradient(0, 0, 0, 128);
+      gr.addColorStop(0, 'rgba(255,240,190,0)'); gr.addColorStop(1, 'rgba(255,240,190,1)'); g2.fillStyle = gr; g2.fillRect(0, 0, 4, 128); return new THREE.CanvasTexture(cv); })();
+    beamM = new THREE.MeshBasicMaterial({ map: bt, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, fog: false });
+    const spin = new THREE.Group(); spin.position.set(LIGHT.x, 13, LIGHT.z); scene.add(spin);
+    [0, Math.PI].forEach(a => { const geo = new THREE.ConeGeometry(4, 60, 20, 1, true); geo.translate(0, -30, 0); const m = new THREE.Mesh(geo, beamM); m.rotation.z = Math.PI / 2 + a; m.rotation.x = .06; spin.add(m); });
+    anims.push(dt => { spin.rotation.y += dt * .6; });
+    flat(label('灯塔', { size: 90, color: '#0b1f3a' }), LIGHT.x + 4, LIGHT.z + 7, Math.atan2(9, 11), .02).scale.setScalar(.9);
   }
 
   /* ---------- holograms: park in a bay and the building projects NJR's own content above it, no page change ---------- */
@@ -542,6 +680,12 @@ export async function start(root, hooks = {}) {
     { name: '100 米跑道', x: 0, z: STRIP.z, col: C.track, go: [STRIP.x0 - 4, STRIP.z, Math.PI / 2] },
     { name: '球场', x: PITCH.x, z: PITCH.z, col: 0x3f9a5a, go: [PITCH.x - 8, PITCH.z, Math.PI / 2] },
     { name: '漂移场', x: PAD.x, z: PAD.z, col: 0x5a5d63, go: [PAD.x - 10, PAD.z + 6, Math.PI * .75] },
+    { name: '飞跃台', x: JUMP.x, z: JUMP.z, col: C.coral, go: [JUMP.x, -6, Math.PI] },
+    { name: '保龄球馆', x: (BOWL.x0 + BOWL.x1) / 2, z: BOWL.z, col: 0xc8102e, go: [BOWL.x0 - BOWL.d * 2, BOWL.z, BOWL.d * Math.PI / 2] },
+    { name: '钢琴广场', x: PIANO.x, z: PIANO.z, col: 0x16181d, go: [PIANO.x0 - 8, PIANO.z, Math.PI / 2] },
+    { name: '倒车入库', x: PARK.x, z: PARK.z, col: 0x8a8f99, go: [PARK.x, PARK.z + 10, 0] },
+    { name: '环岛赛', x: LAP.x, z: LAP.z, col: C.klein, go: [LAP.x - LAP.tx * 9, LAP.z - LAP.tz * 9, Math.atan2(LAP.tx, LAP.tz)] },
+    { name: '灯塔', x: LIGHT.x, z: LIGHT.z, col: 0xc8102e, go: [100, -100, Math.PI * .75] },
     { name: 'NJR', x: -14, z: -14, col: C.klein, go: [-14.5, -6, Math.PI] }
   ];
   const fl = Math.hypot(9, 11), F = { x: -9 / fl, z: -11 / fl }, Rt = { x: 11 / fl, z: -9 / fl };   // camera forward / right on the ground
@@ -555,7 +699,7 @@ export async function start(root, hooks = {}) {
   })();
   const mini = document.createElement('canvas'); mini.className = 'g-mini'; mini.title = '地图（M）'; mini.setAttribute('role', 'button'); mini.setAttribute('aria-label', '打开地图');
   const mapEl = document.createElement('div'); mapEl.className = 'g-map';
-  mapEl.innerHTML = '<div class="g-map-in"><span class="g-map-t">地图 <small class="g-eggs"></small></span><canvas></canvas><p>点一下点位，直接开过去<span class="g-map-k"> · M / Esc 关闭</span></p></div>';
+  mapEl.innerHTML = '<div class="g-map-in"><span class="g-map-t">地图 <small class="g-eggs"></small></span><canvas></canvas><div class="g-egglist"></div><p>点一下点位，直接开过去<span class="g-map-k"> · M / Esc 关闭</span></p></div>';
   root.append(mini, mapEl);
   const bigCv = mapEl.querySelector('canvas');
   let mapOpen = false, bigSize = 0, bigHits = [];
@@ -571,26 +715,43 @@ export async function start(root, hooks = {}) {
     g.fillStyle = '#4c93bd'; g.fillRect(0, 0, css, css);
     poly([[-EDGE, -EDGE], [EDGE, -EDGE], [EDGE, EDGE], [-EDGE, EDGE]], '#e4d0a0');
     poly([[-HALF, -HALF], [HALF, -HALF], [HALF, HALF], [-HALF, HALF]], '#78a85f', 'rgba(255,255,255,.6)');
-    g.lineCap = 'butt'; g.lineWidth = (RW + WALK * 2) * k; g.strokeStyle = '#c9c4b9';
-    ROADS.forEach(([a, b]) => { g.beginPath(); g.moveTo(...P(...a)); g.lineTo(...P(...b)); g.stroke(); });
+    const disc = (x, z, r, c) => { g.beginPath(); g.arc(...P(x, z), r * k, 0, Math.PI * 2); g.fillStyle = c; g.fill(); };
+    const ringPath = () => { g.beginPath(); CIRCUIT.pts.forEach(([x, z], i) => { const [a, b] = P(x, z); i ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); };
+    g.lineCap = 'butt'; g.lineJoin = 'round'; g.lineWidth = (RW + WALK * 2) * k; g.strokeStyle = '#c9c4b9';
+    ROADS.forEach(([a, b]) => { g.beginPath(); g.moveTo(...P(...a)); g.lineTo(...P(...b)); g.stroke(); }); ringPath(); g.stroke();
     g.lineWidth = RW * k; g.strokeStyle = '#5a5d63';
-    ROADS.forEach(([a, b]) => { g.beginPath(); g.moveTo(...P(...a)); g.lineTo(...P(...b)); g.stroke(); });
+    ROADS.forEach(([a, b]) => { g.beginPath(); g.moveTo(...P(...a)); g.lineTo(...P(...b)); g.stroke(); }); ringPath(); g.stroke();
+    if (lap) { g.lineWidth = Math.max(2, RW * k * .45); g.strokeStyle = 'rgba(0,47,167,.75)'; ringPath(); g.stroke(); const c = ringAt(CPS[lap.i] ?? LAP.i); disc(c.x, c.z, Math.max(4, 6 / k), '#f4c430'); }
     g.beginPath(); g.arc(...P(PLAZA.x, PLAZA.z), PLAZA.r * k, 0, Math.PI * 2); g.fillStyle = '#d9d2c3'; g.fill();
     SITES.forEach(st => { const [w, dd] = st.size, along = Math.abs(st.f[0]) > .5, hw = (along ? dd : w) / 2, hd = (along ? w : dd) / 2;
       poly([[st.b[0] - hw, st.b[1] - hd], [st.b[0] + hw, st.b[1] - hd], [st.b[0] + hw, st.b[1] + hd], [st.b[0] - hw, st.b[1] + hd]], '#8a8f99'); });
     poly([[STRIP.x0 - 4, STRIP.z - STRIP.w / 2], [STRIP.x1 + 4, STRIP.z - STRIP.w / 2], [STRIP.x1 + 4, STRIP.z + STRIP.w / 2], [STRIP.x0 - 4, STRIP.z + STRIP.w / 2]], hex(C.track));
     poly([[PITCH.x - PITCH.w / 2, PITCH.z - PITCH.h / 2], [PITCH.x + PITCH.w / 2, PITCH.z - PITCH.h / 2], [PITCH.x + PITCH.w / 2, PITCH.z + PITCH.h / 2], [PITCH.x - PITCH.w / 2, PITCH.z + PITCH.h / 2]], '#5ba84f');
-    g.beginPath(); g.arc(...P(PAD.x, PAD.z), PAD.r * k, 0, Math.PI * 2); g.fillStyle = '#5a5d63'; g.fill();
-    RAMPS.forEach(([x, z, yaw]) => { const c = Math.cos(yaw), sn = Math.sin(yaw); poly([[-2.3, -3.8], [2.3, -3.8], [2.3, 3.8], [-2.3, 3.8]].map(([a, b]) => [x + a * c + b * sn, z - a * sn + b * c]), hex(C.coral)); });
+    const rect = (x0, z0, x1, z1, c) => poly([[x0, z0], [x1, z0], [x1, z1], [x0, z1]], c);
+    disc(PAD.x, PAD.z, PAD.r, '#5a5d63');
+    rect(JUMP.x - 3.5, -3.6, JUMP.x + 3.5, JUMP.lip - 42, '#5a5d63'); rect(JUMP.x - JUMP.w, JUMP.z - JUMP.L, JUMP.x + JUMP.w, JUMP.z + JUMP.L, hex(C.coral));
+    rect(BOWL.x1, BOWL.z - BOWL.w / 2, BOWL.x0, BOWL.z + BOWL.w / 2, '#d9a86c');
+    rect(PIANO.x0, PIANO.z - PIANO.len / 2, PIANO.x0 + PIANO.kw * 7, PIANO.z + PIANO.len / 2, '#fdfcf7');
+    rect(PARK.x - 4.5, PARK.z - 3.5, PARK.x + 4.5, PARK.z + 8.5, '#5a5d63');
+    disc(LIGHT.x, LIGHT.z, 9, '#cdc8bc'); disc(LIGHT.x, LIGHT.z, 3, '#c8102e');
     if (big) bigHits = [];
-    for (const s of spots) {
-      const [a, b] = P(s.x, s.z), r = big ? 7 : 4.5;
+    const marks = spots.map(s => [...P(s.x, s.z), s]);
+    for (const [a, b, s] of marks) {
+      const r = big ? 7 : 4.5;
       g.beginPath(); g.arc(a, b, r + (big ? 2.5 : 1.5), 0, Math.PI * 2); g.fillStyle = '#fff'; g.fill();
       g.beginPath(); g.arc(a, b, r, 0, Math.PI * 2); g.fillStyle = hex(s.col); g.fill();
-      if (big) {
-        g.font = '17px "Ma Shan Zheng", serif'; g.textAlign = 'center'; g.textBaseline = 'bottom';
-        g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,.9)'; g.strokeText(s.name, a, b - 12); g.fillStyle = '#0b1f3a'; g.fillText(s.name, a, b - 12);
-        bigHits.push([a, b, s]);
+      if (big) bigHits.push([a, b, s]);
+    }
+    if (big) {
+      // labels: above the dot if there is room, else below, right or left, so neighbours never overlap
+      g.font = '16px "Ma Shan Zheng", serif'; g.textBaseline = 'middle';
+      const taken = marks.map(([a, b]) => [a - 9, b - 9, a + 9, b + 9]), hit = r => taken.some(q => r[0] < q[2] && r[2] > q[0] && r[1] < q[3] && r[3] > q[1]);
+      for (const [a, b, s] of marks) {
+        const w = g.measureText(s.name).width + 6, h = 18;
+        const opts = [[a - w / 2, b - 12 - h], [a - w / 2, b + 12], [a + 12, b - h / 2], [a - 12 - w, b - h / 2], [a - w / 2, b - 30 - h], [a - w / 2, b + 30]];
+        const [x, y] = opts.find(([x, y]) => !hit([x, y, x + w, y + h])) || opts[0];
+        taken.push([x, y, x + w, y + h]);
+        g.textAlign = 'left'; g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,.92)'; g.strokeText(s.name, x + 3, y + h / 2); g.fillStyle = '#0b1f3a'; g.fillText(s.name, x + 3, y + h / 2);
       }
     }
     // the car: an arrow pointing where the nose points
@@ -604,10 +765,10 @@ export async function start(root, hooks = {}) {
   let miniSize = 0;
   const layoutMaps = () => {
     miniSize = root.clientWidth < 600 ? 108 : 148; sizeCanvas(mini, miniSize);
-    bigSize = Math.round(Math.min(560, root.clientWidth * .88, root.clientHeight * .7)); sizeCanvas(bigCv, bigSize);
+    bigSize = Math.round(Math.min(560, root.clientWidth * .88, root.clientHeight * .58)); sizeCanvas(bigCv, bigSize);
   };
   layoutMaps();
-  const setMap = open => { if (open !== mapOpen) sfx('map'); mapOpen = open; root.classList.toggle('map-open', open); keys.clear(); if (open) { mapEl.querySelector('.g-eggs').textContent = `彩蛋 ${found.size} / 3`; drawMap(bigCv, bigSize, true); } };
+  const setMap = open => { if (open !== mapOpen) sfx('map'); mapOpen = open; root.classList.toggle('map-open', open); keys.clear(); if (open) { mapEl.querySelector('.g-eggs').textContent = `彩蛋 ${found.size} / ${EGG_N}`; mapEl.querySelector('.g-egglist').innerHTML = Object.entries(EGGS).map(([id, [n, h]]) => found.has(id) ? `<span class="on">${n}</span>` : `<span title="提示">？ ${h}</span>`).join(''); drawMap(bigCv, bigSize, true); } };
   mini.addEventListener('click', () => setMap(true));
   mapEl.addEventListener('click', e => {
     if (e.target !== bigCv) { setMap(false); return; }
@@ -621,17 +782,20 @@ export async function start(root, hooks = {}) {
     chassis.quaternion.setFromEuler(0, yaw, 0); firstFrame = true; sfx('whoosh');
   }
 
-  const VINYL = { x: -86, z: -86 };   // the hidden record (easter egg), out in a far corner
+  const VINYL = { x: -128, z: 128 };   // the hidden record (easter egg), out in a far corner
   const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
   // free lawn: off roads and pavements, clear of the strip, pitch, buildings, bays, plaza, pad, ramps and the hidden record
   const free = (x, z, m = 0) => roadD(x, z) > RW / 2 + WALK + m && Math.hypot(x - VINYL.x, z - VINYL.z) > 3 + m && Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 1 + m
     && !(Math.abs(z - STRIP.z) < STRIP.w / 2 + 3 + m && Math.abs(x) < 57 + m) && !(Math.abs(x - PITCH.x) < PITCH.w / 2 + 2 + m && Math.abs(z - PITCH.z) < PITCH.h / 2 + 6 + m)
     && SITES.every(st => Math.hypot(x - st.b[0], z - st.b[1]) > 7 + m && Math.hypot(x - st.bay[0], z - st.bay[1]) > 6 + m)
-    && Math.hypot(x - PAD.x, z - PAD.z) > PAD.r + 1 + m && RAMPS.every(([rx, rz]) => Math.hypot(x - rx, z - rz) > 6 + m) && Math.abs(x) < HALF - 2 && Math.abs(z) < HALF - 2;
+    && Math.hypot(x - PAD.x, z - PAD.z) > PAD.r + 1 + m && !(Math.abs(x - JUMP.x) < 9 + m && z < -2 + m && z > JUMP.lip - 44 - m)
+    && !((x - BOWL.x0) * BOWL.d > -2 - m && (x - BOWL.x1) * BOWL.d < 3 + m && Math.abs(z - BOWL.z) < BOWL.w / 2 + 4 + m) && !(Math.abs(x - PIANO.x) < 11 + m && Math.abs(z - PIANO.z) < 9 + m)
+    && Math.hypot(x - PARK.x, z - PARK.z - 2) > 8 + m && Math.hypot(x - LIGHT.x, z - LIGHT.z) > 10 + m && Math.hypot(x - LAP.x, z - LAP.z) > 6 + m
+    && Math.abs(x) < HALF - 2 && Math.abs(z) < HALF - 2;
   /* ---------- wildflowers in loose clumps: colour on the big lawns, nothing to crash into ---------- */
   {
     const pts = [], fcols = [0xfdfcf7, 0xf4c430, 0xe76f9a, 0x9b5de5, 0xff8c6b];
-    for (let c = 0; c < 90; c++) { const cx = (rnd() * 2 - 1) * (HALF - 4), cz = (rnd() * 2 - 1) * (HALF - 4), col = fcols[c % fcols.length];
+    for (let c = 0; c < 170; c++) { const cx = (rnd() * 2 - 1) * (HALF - 4), cz = (rnd() * 2 - 1) * (HALF - 4), col = fcols[c % fcols.length];
       for (let k = 0; k < 14; k++) { const x = cx + (rnd() - .5) * 3.2, z = cz + (rnd() - .5) * 3.2; if (free(x, z)) pts.push([x, z, col]); } }
     const im = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.09, 0), mat(0xffffff), pts.length), m4 = new THREE.Matrix4(), col = new THREE.Color();
     pts.forEach(([x, z, c], i) => { im.setMatrixAt(i, m4.makeTranslation(x, .1 + rnd() * .06, z)); im.setColorAt(i, col.set(c)); });
@@ -639,7 +803,6 @@ export async function start(root, hooks = {}) {
   }
 
   /* ---------- decoration: fence, lamps, signpost, stand, flower beds, beach, sea life, sky ---------- */
-  const anims = [];   // (dt, t) → void, run every frame
   let cloudMat = null;
   // a white picket fence: posts every 2 m, two rails
   {
@@ -661,15 +824,19 @@ export async function start(root, hooks = {}) {
   const lamps = [], deadHeadM = mat(0x8d8a83);
   {
     const poleM = mat(0x2e333b), off = RW / 2 + WALK * .55, pts = [];
+    const okSpot = (x, z, i) => Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 3 && !((x - BOWL.x0) * BOWL.d > -4 && (x - BOWL.x1) * BOWL.d < 3 && Math.abs(z - BOWL.z) < BOWL.w / 2 + 2) && ROADS.every((r, k) => k === i || segD(x, z, r) > RW / 2 + WALK + 2.5) && (i === -1 || RINGSEG.every(r => segD(x, z, r) > RW / 2 + WALK + 2.5))
+          && SITES.every(st => Math.hypot(x - st.bay[0], z - st.bay[1]) > 6) && Math.abs(z - STRIP.z) > STRIP.w / 2 + 3 && !(Math.abs(x - JUMP.x) < 7 && Math.abs(z) < 6) && Math.hypot(x - LAP.x, z - LAP.z) > 6 && Math.hypot(x - LIGHT.x, z - LIGHT.z) > 10 && !(Math.abs(z - PITCH.z) < PITCH.h / 2 + 3 && Math.abs(x) < PITCH.w / 2 + 3);
     ROADS.forEach(([[ax, az], [bx, bz]], i) => { const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
       let sd = 1;
-      for (let t = 8; t < L - 4; t += 15) { sd = -sd; const x = ax + ux * t - uz * off * sd, z = az + uz * t + ux * off * sd;
-        const okSpot = Math.hypot(x - PLAZA.x, z - PLAZA.z) > PLAZA.r + 3 && ROADS.every((r, k) => k === i || segD(x, z, r) > RW / 2 + WALK + 2.5)
-          && SITES.every(st => Math.hypot(x - st.bay[0], z - st.bay[1]) > 6) && Math.abs(z - STRIP.z) > STRIP.w / 2 + 3 && !(Math.abs(z - PITCH.z) < PITCH.h / 2 + 3 && Math.abs(x) < PITCH.w / 2 + 3);
-        if (okSpot) pts.push([x, z]); } });
+      for (let t = 8; t < L - 4; t += 21) { sd = -sd; const x = ax + ux * t - uz * off * sd, z = az + uz * t + ux * off * sd;
+        if (okSpot(x, z, i)) pts.push([x, z]); } });
+    // along the circuit: on the straights only, one every 30 m, set back off the pavement so cutting a corner never meets a pole
+    for (let i = 4, k = 0; i < CIRCUIT.n; i += 4) { const a = ringAt(i - 5), b = ringAt(i + 5), r = ringAt(i); if (Math.abs(a.tx * b.tz - a.tz * b.tx) > .12) continue;
+      const sd = k % 2 ? 1 : -1, o = RW / 2 + WALK + 1.1, x = r.x - r.tz * o * sd, z = r.z + r.tx * o * sd;
+      if (okSpot(x, z, -1) && Math.hypot(x - LAP.x, z - LAP.z) > 9) { pts.push([x, z]); k++; i += 8; } }
     pts.forEach(([x, z]) => {
       // the arm should reach out over the road: point it at the nearest road centre line
-      let best = null, bd = 1e9; for (const [[ax, az], [bx, bz]] of ROADS) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))), qx = ax + t * dx, qz = az + t * dz, d = Math.hypot(x - qx, z - qz); if (d < bd) { bd = d; best = [qx - x, qz - z]; } }
+      let best = null, bd = 1e9; for (const [[ax, az], [bx, bz]] of SEGS) { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))), qx = ax + t * dx, qz = az + t * dz, d = Math.hypot(x - qx, z - qz); if (d < bd) { bd = d; best = [qx - x, qz - z]; } }
       const yaw = Math.atan2(-best[1], best[0]);
       const g = new THREE.Group(), pole = new THREE.Mesh(new THREE.CylinderGeometry(.06, .09, 3.2, 8), poleM), arm = new THREE.Mesh(new THREE.BoxGeometry(.8, .06, .06), poleM), head = new THREE.Mesh(new THREE.BoxGeometry(.5, .1, .24), lampHeadM);
       arm.position.set(.36, 1.55, 0); head.position.set(.66, 1.48, 0); g.add(pole, arm, head); shadowy(g); head.castShadow = false; scene.add(g);   // pivot at the pole's middle, where the body's centre is
@@ -683,14 +850,126 @@ export async function start(root, hooks = {}) {
   {
     const sx = 9, sz = 9, g = new THREE.Group(), woodM = mat(0x5a4636);
     const post = new THREE.Mesh(new THREE.BoxGeometry(.12, 3.3, .12), woodM); post.position.y = 1.65; g.add(post);
-    [['作品', -55, -45, 0x1f3f8f], ['唱片店', 55, -45, 0x8e3b4a], ['邮局', 55, 45, 0x2f5f4a], ['关于', -55, 45, 0x8a4630], ['跑道', 0, -89, 0x8e3b2a], ['球场', 0, 86, 0x2f6e3c], ['漂移场', 22, -58, 0x3a3d44]].forEach(([name, x, z, col], i) => {
+    [['作品', -55, -50, 0x1f3f8f], ['唱片店', 55, -50, 0x8e3b4a], ['邮局', 55, 50, 0x2f5f4a], ['关于', -55, 50, 0x8a4630], ['跑道', 0, -117, 0x8e3b2a], ['球场', 0, 122, 0x2f6e3c], ['保龄球', -74, 30, 0x8a2a1a], ['灯塔', 122, -122, 0xa0182e]].forEach(([name, x, z, col], i) => {
       const arm = new THREE.Group(), board = new THREE.Mesh(new THREE.BoxGeometry(1.5, .34, .06), mat(col)), tip = new THREE.Mesh(new THREE.CylinderGeometry(.24, .24, .06, 3), mat(col));
       board.position.x = .82; tip.rotation.x = Math.PI / 2; tip.position.x = 1.6; arm.add(board, tip);
       [1, -1].forEach(sd => { const t = label(name, { size: 64, color: '#ffffff', w: 256, h: 80 }); t.scale.setScalar(.4); t.position.set(.78, 0, sd * .035); if (sd < 0) t.rotation.y = Math.PI; arm.add(t); });
-      arm.position.y = 3.05 - i * .37; arm.rotation.y = Math.atan2(-(z - sz), x - sx); g.add(arm);
+      arm.position.y = 3.1 - i * .33; arm.rotation.y = Math.atan2(-(z - sz), x - sx); g.add(arm);
     });
     g.position.set(sx, 0, sz); shadowy(g); scene.add(g);
     const b = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(.1, 1.65, .1)) }); b.position.set(sx, 1.65, sz); world.addBody(b);
+  }
+  /* ---------- the circuit's furniture: arrows on the tarmac, chevrons on the bends, warning signs, checkpoint gates ---------- */
+  // and props all over the island that the car can knock flying: tyre walls, hay bales, barrels, barriers, benches, bins, pots, tables
+  const props = [], circuitFx = {};
+  const prop = (g, shape, mass, x, y, z, yaw = 0, sfx = 'crate', off) => {
+    shadowy(g); const b = new CANNON.Body({ mass, material: propMat, linearDamping: .3, angularDamping: .35 });
+    b.addShape(shape, off); b.position.set(x, y, z); b.quaternion.setFromEuler(0, yaw, 0); b.sfx = sfx; b.sleep(); link(g, b); b.home = [b.position.clone(), b.quaternion.clone()]; props.push(b); return b;
+  };
+  const canvasTex = (w, h, draw) => { const cv = document.createElement('canvas'); cv.width = w; cv.height = h; draw(cv.getContext('2d'), w, h);
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+  const PK = {
+    tyres: (() => { const m = mat(0x1d1f24), w = mat(C.white); return () => { const g = new THREE.Group();
+      for (let k = 0; k < 3; k++) { const t = new THREE.Mesh(new THREE.CylinderGeometry(.42, .42, .24, 14), k === 1 ? w : m); t.position.y = -.26 + k * .26; g.add(t); }
+      return [g, new CANNON.Cylinder(.42, .42, .78, 10), 6, .39, 'letter']; }; })(),
+    hay: (() => { const m = mat(0xd9b04f), end = mat(0xc49a3a), band = mat(0x8a6a2a); return () => { const g = new THREE.Group(), b = new THREE.Mesh(new THREE.CylinderGeometry(.55, .55, 1.1, 14), [m, end, end]); b.rotation.z = Math.PI / 2; g.add(b);
+      [-.28, .28].forEach(x => { const r = new THREE.Mesh(new THREE.CylinderGeometry(.565, .565, .05, 14), band); r.rotation.z = Math.PI / 2; r.position.x = x; g.add(r); });
+      return [g, new CANNON.Box(new CANNON.Vec3(.55, .5, .5)), 8, .55, 'letter']; }; })(),
+    barrel: (() => { const ms = [mat(C.klein), mat(0xc8102e), mat(0x2f7d4f)], w = mat(C.white); let n = 0; return () => { const g = new THREE.Group();
+      g.add(new THREE.Mesh(new THREE.CylinderGeometry(.3, .3, .9, 12), ms[n++ % 3])); [-.22, .22].forEach(y => { const r = new THREE.Mesh(new THREE.CylinderGeometry(.31, .31, .07, 12), w); r.position.y = y; g.add(r); });
+      return [g, new CANNON.Cylinder(.3, .3, .9, 8), 4, .45, 'crate']; }; })(),
+    barrier: (() => { const tex = canvasTex(256, 48, (g, w, h) => { for (let i = -1; i < 12; i++) { g.fillStyle = i % 2 ? '#fdfcf7' : '#c8102e'; g.beginPath(); g.moveTo(i * 24, h); g.lineTo(i * 24 + 24, h); g.lineTo(i * 24 + 48, 0); g.lineTo(i * 24 + 24, 0); g.fill(); } });
+      const bm = mat(0xffffff, { map: tex }), leg = mat(0x9aa0a8); return () => { const g = new THREE.Group(), b = new THREE.Mesh(new THREE.BoxGeometry(1.6, .32, .07), bm); b.position.y = .2; g.add(b);
+        [-.62, .62].forEach(x => { const l = new THREE.Mesh(new THREE.BoxGeometry(.06, .9, .5), leg); l.position.set(x, -.05, 0); g.add(l); });
+        return [g, new CANNON.Box(new CANNON.Vec3(.8, .48, .25)), 3, .5, 'cone']; }; })(),
+    bench: (() => { const wood = mat(0xa0683c), iron = mat(0x2e333b); return () => { const g = new THREE.Group();
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.6, .07, .42), wood); seat.position.y = .05; const back = new THREE.Mesh(new THREE.BoxGeometry(1.6, .3, .06), wood); back.position.set(0, .3, -.2); g.add(seat, back);
+      [-.7, .7].forEach(x => { const l = new THREE.Mesh(new THREE.BoxGeometry(.06, .44, .44), iron); l.position.set(x, -.17, 0); g.add(l); });
+      return [g, new CANNON.Box(new CANNON.Vec3(.8, .3, .24)), 10, .4, 'crate']; }; })(),
+    bin: (() => { const m = mat(0x2f6e3c), lid = mat(0x22262c); return () => { const g = new THREE.Group(), b = new THREE.Mesh(new THREE.CylinderGeometry(.26, .22, .72, 12), m), l = new THREE.Mesh(new THREE.CylinderGeometry(.28, .28, .06, 12), lid);
+      l.position.y = .38; g.add(b, l); return [g, new CANNON.Cylinder(.27, .23, .78, 8), 2.5, .39, 'crate']; }; })(),
+    pot: (() => { const m = mat(0xc26a3d), leaf = mat(0x4f8a3c), fl = [mat(0xe63946), mat(0xf4c430), mat(0xe76f9a)]; let n = 0; return () => { const g = new THREE.Group(), p = new THREE.Mesh(new THREE.CylinderGeometry(.36, .26, .55, 10), m); p.position.y = -.2;
+      const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(.4, 0), leaf); bush.position.y = .25; g.add(p, bush);
+      for (let k = 0; k < 4; k++) { const f = new THREE.Mesh(new THREE.IcosahedronGeometry(.09, 0), fl[(n + k) % 3]); const a = k * 1.6 + n; f.position.set(Math.cos(a) * .3, .4, Math.sin(a) * .3); g.add(f); } n++;
+      return [g, new CANNON.Cylinder(.36, .3, .95, 8), 5, .48, 'letter']; }; })(),
+    hydrant: (() => { const m = mat(0xc8102e), cap = mat(0xd9d4c8); return () => { const g = new THREE.Group(), b = new THREE.Mesh(new THREE.CylinderGeometry(.16, .19, .6, 10), m), t = new THREE.Mesh(new THREE.SphereGeometry(.17, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), cap), s = new THREE.Mesh(new THREE.CylinderGeometry(.07, .07, .46, 8), m);
+      t.position.y = .3; s.rotation.z = Math.PI / 2; s.position.y = .08; g.add(b, t, s); return [g, new CANNON.Cylinder(.2, .2, .76, 8), 6, .38, 'hit']; }; })(),
+    table: (() => { const wood = mat(0xb8834f); return () => { const g = new THREE.Group(), top = new THREE.Mesh(new THREE.BoxGeometry(1.7, .07, .8), wood); top.position.y = .33; g.add(top);
+      [-.62, .62].forEach(z => { const s = new THREE.Mesh(new THREE.BoxGeometry(1.7, .06, .3), wood); s.position.set(0, -.02, z); g.add(s); });
+      [-.7, .7].forEach(x => { const l = new THREE.Mesh(new THREE.BoxGeometry(.08, .7, 1.5), wood); l.position.set(x, -.02, 0); g.add(l); });
+      return [g, new CANNON.Box(new CANNON.Vec3(.85, .38, .75)), 12, .38, 'crate']; }; })(),
+    mailbox: (() => { const m = mat(0x2f7d4f), post = mat(0x2e333b); return () => { const g = new THREE.Group(), b = new THREE.Mesh(new THREE.BoxGeometry(.5, .6, .45), m), p = new THREE.Mesh(new THREE.BoxGeometry(.12, .7, .12), post);
+      b.position.y = .3; p.position.y = -.35; g.add(b, p); return [g, new CANNON.Box(new CANNON.Vec3(.25, .65, .23)), 4, .65, 'crate']; }; })()
+  };
+  const put = (kind, x, z, yaw = 0) => { const [g, shape, mass, y, sfx] = PK[kind](); return prop(g, shape, mass, x, y, z, yaw, sfx); };
+  const lampNear = (x, z, r) => lamps.some(L => Math.hypot(x - L.home[0], z - L.home[1]) < r);
+  const holoNear = (x, z, r) => holos.some(h => Math.hypot(x - h.px, z - h.pz) < r);
+  const spot = (x, z, m = 0) => free(x, z, m) && !lampNear(x, z, 1.8) && !holoNear(x, z, 3.5);
+  {
+    // arrows painted on the tarmac every 25 m, pointing the race direction
+    const arrowTex = canvasTex(64, 128, (g, w, h) => { g.fillStyle = 'rgba(255,255,255,.92)'; g.beginPath(); g.moveTo(32, 4); g.lineTo(60, 46); g.lineTo(42, 46); g.lineTo(42, 124); g.lineTo(22, 124); g.lineTo(22, 46); g.lineTo(4, 46); g.closePath(); g.fill(); });
+    const arrowM = new THREE.MeshBasicMaterial({ map: arrowTex, transparent: true, depthWrite: false });
+    const nearJunction = (x, z) => ROADS.some(r => segD(x, z, r) < RW / 2 + 3) || Math.hypot(x - LAP.x, z - LAP.z) < 6;
+    for (let i = 3; i < CIRCUIT.n; i += 10) { const r = ringAt(i); if (nearJunction(r.x, r.z)) continue;
+      const a = flat(new THREE.Mesh(new THREE.PlaneGeometry(.9, 1.8), arrowM), r.x, r.z, Math.atan2(-r.tx, -r.tz), .021); a.renderOrder = 1; }
+    // bends: red chevron boards round the outside, facing the traffic; tyre walls on the tight ones, hay bales on the rest
+    const chevTex = dir => canvasTex(128, 96, (g, w, h) => { g.fillStyle = '#c8102e'; g.fillRect(0, 0, w, h); g.strokeStyle = '#fdfcf7'; g.lineWidth = 15; g.lineJoin = 'miter';
+      for (const o of [-22, 18]) { g.beginPath(); g.moveTo(w / 2 + o * dir - 14 * dir, 16); g.lineTo(w / 2 + o * dir + 16 * dir, h / 2); g.lineTo(w / 2 + o * dir - 14 * dir, h - 16); g.stroke(); } });
+    const chevM = { 1: mat(0xffffff, { map: chevTex(1) }), [-1]: mat(0xffffff, { map: chevTex(-1) }) }, backM = mat(0x8d9299), postM = mat(0x8d9299);
+    const sign = (front, x, z, yaw, w = .9, h = .66) => { const g = new THREE.Group(), p = new THREE.Mesh(new THREE.BoxGeometry(.07, 1.3, .07), postM); p.position.y = -.25; g.add(p);
+      const board = new THREE.Mesh(new THREE.BoxGeometry(w, h, .05), [backM, backM, backM, backM, front, backM]); board.position.set(0, .55, .05); g.add(board);
+      return prop(g, new CANNON.Box(new CANNON.Vec3(w / 2, .9, .1)), 3, x, .9, z, yaw, 'cone'); };
+    const turnAt = i => { const a = ringAt(i - 3), b = ringAt(i + 3), r = ringAt(i); return Math.atan2(a.tx * b.tz - a.tz * b.tx, a.tx * b.tx + a.tz * b.tz) ; };
+    for (let i = 0; i < CIRCUIT.n; i++) {
+      const turn = turnAt(i), r = ringAt(i); if (Math.abs(turn) < .32) continue;
+      const out = -Math.sign(turn), nx = -r.tz * out, nz = r.tx * out, yaw = Math.atan2(-r.tx, -r.tz);
+      if (i % 3 === 0) { const x = r.x + nx * 4.3, z = r.z + nz * 4.3; if (spot(x, z, -1)) sign(chevM[Math.sign(turn)], x, z, yaw); }
+      if (i % 2 === 0) { const x = r.x + nx * 5.8, z = r.z + nz * 5.8; if (spot(x, z, -1)) put(Math.abs(turn) > .7 ? 'tyres' : 'hay', x, z, Math.atan2(-r.tz, r.tx)); }
+    }
+    // the hairpin gets a striped barrier round its far end
+    for (let a = -1.2; a <= 1.21; a += .4) { const x = 126 + Math.cos(a) * 12.5, z = 38 + Math.sin(a) * 12.5; if (Math.abs(x) < HALF - 1.5) put('barrier', x, z, -a + Math.PI / 2); }
+    // yellow warning signs before the twisty sections
+    const warnTex = text => canvasTex(160, 160, (g, w, h) => { g.translate(w / 2, h / 2); g.rotate(Math.PI / 4); g.fillStyle = '#f4c430'; g.fillRect(-52, -52, 104, 104); g.lineWidth = 6; g.strokeStyle = '#0b1f3a'; g.strokeRect(-46, -46, 92, 92);
+      g.rotate(-Math.PI / 4); g.fillStyle = '#0b1f3a'; g.font = `${text.length > 2 ? 30 : 40}px "Ma Shan Zheng", serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(text, 0, 3); });
+    [['S 弯', -14, 95], ['掉头弯', 95, 76], ['S 弯', 95, -12], ['连续弯道', 76, -95], ['连续弯道', -93, -80], ['S 弯', -95, 14]].forEach(([text, x0, z0]) => {
+      const r = ringAt(ringNear(x0, z0)), x = r.x - r.tz * 4.3, z = r.z + r.tx * 4.3;
+      const m = new THREE.MeshStandardMaterial({ map: warnTex(text), transparent: true, alphaTest: .5, roughness: .6 });
+      const g = new THREE.Group(), p = new THREE.Mesh(new THREE.BoxGeometry(.07, 1.5, .07), postM); p.position.y = -.2; g.add(p);
+      const board = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15), m); board.position.set(0, .75, .05); g.add(board);
+      prop(g, new CANNON.Box(new CANNON.Vec3(.5, .95, .1)), 3, x, .95, z, Math.atan2(-r.tx, -r.tz), 'cone');
+    });
+    // checkpoint gates: a striped pole each side and the number on a flag; the next one lights up during a race
+    const gateM = mat(C.white), flagMs = [];
+    CPS.forEach((ci, k) => { const r = ringAt(ci), th = Math.atan2(-r.tz, r.tx);
+      const fm = mat(C.gold, { emissive: C.gold, emissiveIntensity: 0 }); flagMs.push(fm);
+      [-1, 1].forEach(sd => { const g = new THREE.Group(), p = new THREE.Mesh(new THREE.CylinderGeometry(.06, .06, 3.2, 8), gateM); p.position.y = 1.6; g.add(p);
+        const f = new THREE.Mesh(new THREE.BoxGeometry(.04, .55, .8), fm); f.position.set(0, 2.85, -sd * .42); g.add(f);
+        [1, -1].forEach(s2 => { const t = label(String(k + 1), { size: 80, color: '#0b1f3a', font: '"Permanent Marker", sans-serif', w: 100, h: 100 }); t.scale.setScalar(.45); t.rotation.y = s2 * Math.PI / 2; t.position.set(s2 * .03, 2.85, -sd * .42); g.add(t); });
+        g.position.set(r.x - r.tz * sd * 4.4, 0, r.z + r.tx * sd * 4.4); g.rotation.y = th; shadowy(g); scene.add(g); });
+    });
+    circuitFx.flags = flagMs;
+    // the beacon: a tall column of light over the next checkpoint, with an arrow bobbing above it
+    const beacon = new THREE.Group(), col = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 22, 20, 1, true), new THREE.MeshBasicMaterial({ color: C.gold, transparent: true, opacity: .22, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+    col.position.y = 11; const arr = new THREE.Mesh(new THREE.ConeGeometry(.9, 1.6, 4), mat(C.gold, { emissive: C.gold, emissiveIntensity: .6 })); arr.rotation.x = Math.PI; arr.position.y = 6;
+    beacon.add(col, arr); beacon.visible = false; scene.add(beacon); circuitFx.beacon = beacon; circuitFx.arrow = arr;
+  }
+  {
+    // benches, bins and hydrants along the avenues; pots by the doors and round the plaza; tables, barrels and bales out on the lawns
+    ROADS.slice(0, 4).forEach(([[ax, az], [bx, bz]], ri) => { const L = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / L, uz = (bz - az) / L;
+      for (let t = 12, k = 0; t < L - 8; t += 9, k++) { const sd = k % 2 ? 1 : -1, o = RW / 2 + WALK + .7, x = ax + ux * t - uz * o * sd, z = az + uz * t + ux * o * sd;
+        if (!spot(x, z, -.6)) continue; const face = Math.atan2(uz * sd, -ux * sd);
+        const kind = ['bench', 'bin', 'hydrant', 'bench', 'pot'][(k + ri) % 5]; put(kind, x, z, kind === 'bench' ? face : 0); } });
+    for (let a = 0; a < 8; a++) { const t = a / 8 * Math.PI * 2 + .2, x = PLAZA.x + Math.cos(t) * (PLAZA.r + 2.4), z = PLAZA.z + Math.sin(t) * (PLAZA.r + 2.4); if (spot(x, z, -2)) put(a % 2 ? 'bench' : 'pot', x, z, -t - Math.PI / 2); }
+    SITES.forEach(st => { const [fx, fz] = st.f; [-1, 1].forEach(sd => { const x = st.bay[0] + fz * sd * 3.6 + fx * 2, z = st.bay[1] - fx * sd * 3.6 + fz * 2; if (!holoNear(x, z, 2.5)) put('pot', x, z); }); });
+    { const st = SITES.find(s => s.id === 'contact'); [-1, 0, 1].forEach(k => { const x = st.bay[0] + 5.2, z = st.bay[1] + k * 1.1; if (!holoNear(x, z, 2.5)) put('mailbox', x, z, Math.PI / 2); }); }
+    for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2, x = PAD.x + Math.cos(a) * (PAD.r + 3), z = PAD.z + Math.sin(a) * (PAD.r + 3); if (spot(x, z, -1)) put('barrel', x, z); }
+    let tables = 0, groups = 0, bales = 0;
+    for (let tries = 0; tries < 900 && (tables < 14 || groups < 22 || bales < 10); tries++) {
+      const x = (rnd() * 2 - 1) * (HALF - 8), z = (rnd() * 2 - 1) * (HALF - 8); if (!spot(x, z, 3)) continue;
+      if (tables < 14 && tries % 3 === 0) { put('table', x, z, rnd() * 3); tables++; }
+      else if (groups < 22 && tries % 3 === 1) { put('barrel', x, z); put('barrel', x + .7, z + .1); put('barrel', x + .35, z + .65); groups++; }
+      else if (bales < 10) { const y = rnd() * 3; put('hay', x, z, y); put('hay', x + Math.cos(y) * 1.3, z - Math.sin(y) * 1.3, y); bales++; }
+    }
   }
   // a stand beside the pitch: solid concrete steps (no overlapping faces, so nothing flickers) with coloured seats on top
   {
@@ -724,7 +1003,7 @@ export async function start(root, hooks = {}) {
   // the beach: umbrellas and towels on the sand outside the fence
   {
     const towelCols = [C.coral, C.klein, C.gold, C.white];
-    [[-70, -1], [-20, -1], [12, -1], [64, -1], [-44, 1], [30, 1], [-70, 1], [-1, -60], [1, 18], [-1, 64], [1, -30], [-1, 20], [1, 70]].forEach(([u, sd], i) => {
+    [[-98, -1], [-28, -1], [17, -1], [90, -1], [-62, 1], [42, 1], [-98, 1], [-1, -84], [1, 25], [-1, 90], [1, -42], [-1, 28], [1, 98]].forEach(([u, sd], i) => {
       const onX = i < 7, d = (HALF + 2) * sd, x = onX ? u : d, z = onX ? d : u, g = new THREE.Group();
       const pole = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 1.6, 5), mat(C.white)); pole.position.y = .8;
       const top = new THREE.Mesh(new THREE.ConeGeometry(1, .45, 8), mat(towelCols[i % 3])); top.position.y = 1.65;
@@ -736,7 +1015,7 @@ export async function start(root, hooks = {}) {
   // buoys bobbing around the island, and a sailboat going round
   {
     const buoyM = mat(C.coral), bandM = mat(C.white), buoys = [];
-    for (let a = -EDGE; a <= EDGE; a += 23) [[a, -EDGE - 5], [a, EDGE + 5], [-EDGE - 5, a], [EDGE + 5, a]].forEach(([x, z]) => {
+    for (let a = -EDGE; a <= EDGE; a += 30) [[a, -EDGE - 5], [a, EDGE + 5], [-EDGE - 5, a], [EDGE + 5, a]].forEach(([x, z]) => {
       const g = new THREE.Group(), b = new THREE.Mesh(new THREE.CylinderGeometry(.22, .34, .7, 8), buoyM), band = new THREE.Mesh(new THREE.CylinderGeometry(.25, .27, .14, 8), bandM);
       b.position.y = .2; band.position.y = .25; g.add(b, band); g.position.set(x, -.32, z); scene.add(g); buoys.push([g, rnd() * 6]); });
     const boat = new THREE.Group(), hull = new THREE.Mesh(new THREE.BoxGeometry(.9, .4, 2.4), mat(C.white)), mast = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 2.4, 5), mat(C.ink));
@@ -753,10 +1032,10 @@ export async function start(root, hooks = {}) {
   // clouds drifting over, and a hot-air balloon
   {
     const cloudM = mat(0xffffff, { emissive: 0xffffff, emissiveIntensity: .25 }), clouds = []; cloudMat = cloudM;
-    for (let i = 0; i < 16; i++) {
+    for (let i = 0; i < 24; i++) {
       const g = new THREE.Group(), n = 3 + Math.floor(rnd() * 3);
       for (let k = 0; k < n; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(1 + rnd() * 1.1, 0), cloudM); b.position.set((k - n / 2) * 1.3, rnd() * .5, (rnd() - .5) * 1.4); b.scale.y = .62; g.add(b); }
-      g.position.set((rnd() * 2 - 1) * 130, 15 + rnd() * 5, (rnd() * 2 - 1) * 120); scene.add(g); clouds.push(g);   // no shadows: hard-edged blobs on the lawn looked wrong
+      g.position.set((rnd() * 2 - 1) * 175, 15 + rnd() * 5, (rnd() * 2 - 1) * 165); scene.add(g); clouds.push(g);   // no shadows: hard-edged blobs on the lawn looked wrong
     }
     const balloon = new THREE.Group();
     const bTex = (() => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 8; const g = cv.getContext('2d');
@@ -766,7 +1045,7 @@ export async function start(root, hooks = {}) {
     const ropeM = mat(C.ink); [[-.35, -.35], [.35, -.35], [-.35, .35], [.35, .35]].forEach(([x, z]) => { const r = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, 1.3, 3), ropeM); r.position.set(x, -2.4, z); balloon.add(r); });
     balloon.add(env, basket); balloon.position.set(-48, 13, -66); shadowy(balloon); scene.add(balloon);
     anims.push((dt, t) => {
-      for (const c of clouds) { c.position.x += dt * .7; if (c.position.x > 135) c.position.x = -135; }
+      for (const c of clouds) { c.position.x += dt * .7; if (c.position.x > 180) c.position.x = -180; }
       balloon.position.y = 13 + Math.sin(t * .5) * .8; balloon.rotation.y = t * .08;
     });
   }
@@ -785,7 +1064,7 @@ export async function start(root, hooks = {}) {
   const skidAt = (p, yaw) => { const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, .022, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
     skids.setMatrixAt(skidI, m); skidI = (skidI + 1) % SKID; skids.count = Math.min(skids.count + 1, SKID); skids.instanceMatrix.needsUpdate = true; };
 
-  /* ---------- easter eggs: a hidden record, a hat-trick, a 100 m run in reverse ---------- */
+  /* ---------- easter eggs: ten of them, each found a different way ---------- */
   const vinyl = new THREE.Group();
   {
     const disc = new THREE.Mesh(new THREE.CylinderGeometry(.95, .95, .05, 40), mat(0x15171c, { flatShading: false, roughness: .35 }));
@@ -794,12 +1073,16 @@ export async function start(root, hooks = {}) {
     const lbl = new THREE.Mesh(new THREE.CylinderGeometry(.32, .32, .06, 32), mat(C.coral, { flatShading: false }));
     vinyl.add(disc, groove, groove2, lbl); vinyl.position.set(VINYL.x, .12, VINYL.z); vinyl.rotation.z = .12; shadowy(vinyl); scene.add(vinyl);
   }
-  const EGGS = { vinyl: '藏起来的唱片', hat: '帽子戏法', back: '倒着跑完 100 米' };
+  const EGGS = {   // id: [name, hint shown on the map until it is found]
+    vinyl: ['藏起来的唱片', '岛的某个角落'], hat: ['帽子戏法', '球场，连进三个'], back: ['倒着跑完 100 米', '跑道，换个方向想'],
+    strike: ['全中', '保龄球馆'], piano: ['七个音符', '钢琴广场，从左往右'], donut: ['甜甜圈', '漂移场，原地转两圈'],
+    jump: ['飞人', '飞跃台，按住加速跳过 22 米'], night: ['守夜人', '天黑以后去灯塔'], lamps: ['路灯杀手', '撞倒 10 盏路灯'], tour: ['环岛打卡', '每个地点都去一次']
+  }, EGG_N = Object.keys(EGGS).length;
   const found = new Set((() => { try { return JSON.parse(localStorage.getItem('njr-game-eggs') || '[]'); } catch (e) { return []; } })());
   const findEgg = (id, extra = '') => {
     const fresh = !found.has(id);
     if (fresh) { found.add(id); localStorage.setItem('njr-game-eggs', JSON.stringify([...found])); }
-    sfx(fresh ? 'egg' : 'chime'); say(`${fresh ? '发现彩蛋：' : ''}${EGGS[id]}<small>${extra}${extra ? ' · ' : ''}彩蛋 ${found.size} / 3</small>`, 3800);
+    sfx(fresh ? 'egg' : 'chime'); say(`${fresh ? '发现彩蛋：' : ''}${EGGS[id][0]}<small>${extra}${extra ? ' · ' : ''}彩蛋 ${found.size} / ${EGG_N}</small>`, 3800);
   };
   // confetti: small flat squares thrown up, tumbling down
   const confGeo = new THREE.PlaneGeometry(.16, .1), confs = [];
@@ -848,6 +1131,7 @@ export async function start(root, hooks = {}) {
     if (down && k === 'm') { setMap(!mapOpen); return; }
     if (down && k === 'escape' && mapOpen) { setMap(false); return; }
     if (mapOpen) { keys.clear(); return; }
+    if (overboard) { keys.clear(); return; }
     if (down && k === 'l') setLights(!lightsOn);
     if (down && k === 'p') togglePaint();
     if (down && k === 'r') { reset(); sfx('pop'); }
@@ -920,6 +1204,8 @@ export async function start(root, hooks = {}) {
       case 'hit': tone('sine', 120 * r(), 42, .28, .55 * k); noise(.14, .4 * k, 'lowpass', 1100, 180); break;
       case 'crate': tone('triangle', 250 * r(), 170, .12, .3 * k); noise(.05, .22 * k, 'bandpass', 1300 * r(), 0, 2.5); break;
       case 'cone': tone('sine', 720 * r(), 430, .08, .16 * k); noise(.03, .12 * k, 'highpass', 2200); break;
+      case 'note': tone('triangle', k, 0, .9, .15); tone('sine', k * 2, 0, .5, .05); tone('sine', k * 3, 0, .3, .02); break;
+      case 'pin': tone('triangle', 900 * r(), 500, .1, .25 * k + .05); noise(.06, .25 * k + .05, 'bandpass', 2400 * r(), 0, 3); break;
       case 'lamp': tone('triangle', 540 * r(), 250, .5, .2 * k + .05); tone('sine', 1320 * r(), 980, .4, .06); noise(.12, .3, 'bandpass', 2600, 0, 2); break;
       case 'letter': tone('triangle', 150 * r(), 85, .22, .38 * k); noise(.08, .26 * k, 'lowpass', 800); break;
       case 'ball': tone('sine', 170 * r(), 70, .16, .5 * k); noise(.025, .3 * k, 'bandpass', 2600, 0, 1); break;
@@ -932,6 +1218,7 @@ export async function start(root, hooks = {}) {
       case 'whistle': [[0, .16], [.24, .5]].forEach(([d, dur]) => { const o = tone('sine', 2650, 0, dur, .09, t + d), lfo = ctx.createOscillator(), lg = ctx.createGain();
         lfo.frequency.value = 28; lg.gain.value = 140; lfo.connect(lg); lg.connect(o.frequency); lfo.start(t + d); lfo.stop(t + d + dur + .05); }); break;
       case 'cheer': noise(1.9, .16, 'bandpass', 850, 1100, .8, t + .1, .35); noise(1.6, .08, 'bandpass', 2000, 0, 1.5, t + .15, .3); break;
+      case 'splash': noise(.9, .5, 'lowpass', 1800, 300, 1); noise(.5, .25, 'bandpass', 900, 0, 1.2, t + .08); tone('sine', 160, 60, .4, .25); break;
       case 'whoosh': noise(.45, .22, 'bandpass', 300, 3200, 1.6); break;
       case 'click': tone('square', 1900, 0, .018, .05); break;
       case 'pop': tone('sine', 300, 620, .1, .14); break;
@@ -954,7 +1241,7 @@ export async function start(root, hooks = {}) {
   chassis.addEventListener('collide', onCollide);
   // the car meets a standing lamp: knock it over after this physics step (changing a body mid-step is unsafe)
   const knockQ = new Set();
-  chassis.addEventListener('collide', e => { const L = e.body.lamp; if (L && !L.down) knockQ.add(L); });
+  chassis.addEventListener('collide', e => { const L = e.body.lamp; if (L && !L.down) knockQ.add(L); if (e.body.fence && !overboard) overboard = { n: e.body.fence, t: 0, go: false, splash: false }; });
   for (const [, b] of dynamic) if (b.sfx) b.addEventListener('collide', onCollide);
   muteBtn.addEventListener('click', () => setMute(!muted)); setMute(muted);
 
@@ -984,6 +1271,12 @@ export async function start(root, hooks = {}) {
   const fmt = t => t.toFixed(2).replace('.', '"');
   // goal detection
   let goalCool = 0, goals = 0;
+  // state for the new venues
+  const NOTES = [262, 294, 330, 349, 392, 440, 494], UPV = new CANNON.Vec3(0, 1, 0), tmpUp = new CANNON.Vec3();
+  const donut = { sum: 0, last: 0, idle: 0, shown: 0 }, piano = { key: -1, last: -1, run: 0 }, bowl = { phase: 'ready', t: 0 }, park = { t0: 0, hold: 0, done: false, warned: false };
+  let propScan = 0, overboard = null, air = null, lap = null, lapCool = 0, lightNear = false, lampsHit = 0;
+  let jumpBest = Number(localStorage.getItem('njr-game-jump')) || 0, parkBest = Number(localStorage.getItem('njr-game-park')) || 0, lapBest = Number(localStorage.getItem('njr-game-lap')) || 0;
+  const visited = new Set((() => { try { return JSON.parse(localStorage.getItem('njr-game-visited') || '[]'); } catch (e) { return []; } })());
 
   const DAYLEN = 240;   // seconds for a whole day
   let tod = .3, lampOn = 0, lastMin = -1;   // start in the morning
@@ -1008,6 +1301,7 @@ export async function start(root, hooks = {}) {
     }
 
     // controls → forces
+    if (overboard) keys.clear();   // over the fence: no more driving
     const kUp = keys.has('w') || keys.has('arrowup') || touch.y < -.25, kDown = keys.has('s') || keys.has('arrowdown') || touch.y > .35;
     const kL = keys.has('a') || keys.has('arrowleft'), kR = keys.has('d') || keys.has('arrowright');
     const hand = keys.has(' ') || touch.brake, boost = keys.has('shift') || touch.boost;
@@ -1037,8 +1331,21 @@ export async function start(root, hooks = {}) {
       b.velocity.set(preV.x * .6, 1.2, preV.z * .6); b.angularVelocity.set(preV.z * .5, 0, -preV.x * .5);
       chassis.velocity.set(preV.x * .8, chassis.velocity.y, preV.z * .8);
       L.down = 22; L.head.material = deadHeadM; L.pool.visible = false; sfx('lamp', Math.min(1, v / 14));
+      if (++lampsHit === 10) findEgg('lamps', '一路撞倒了 10 盏');
     }
     knockQ.clear();
+    // knocked props quietly go back where they stood once the car is well out of sight
+    for (let k = 0; k < 6 && props.length; k++) { const b = props[propScan = (propScan + 1) % props.length], [hp, hq] = b.home;
+      if ((b.sleepState === CANNON.Body.SLEEPING || b.position.y < -5) && (b.position.distanceTo(hp) > .4 || Math.abs(b.quaternion.y - hq.y) + Math.abs(b.quaternion.w - hq.w) > .1) && Math.hypot(b.position.x - chassis.position.x, b.position.z - chassis.position.z) > 45 && Math.hypot(hp.x - chassis.position.x, hp.z - chassis.position.z) > 45) {
+        b.position.copy(hp); b.quaternion.copy(hq); b.velocity.setZero(); b.angularVelocity.setZero(); b.sleep(); } }
+    // over the fence: the fences stop holding the car, which sails over onto the sand and into the sea; a splash, and back to the page
+    if (overboard) { const o = overboard; o.t += dt;
+      if (!o.go) { o.go = true; fences.forEach(f => { f.collisionResponse = false; }); const v = Math.max(7, Math.hypot(preV.x, preV.z) * .7);
+        chassis.velocity.set(o.n[0] * v, 5.5, o.n[1] * v); chassis.angularVelocity.set(o.n[1] * 1.5, 0, -o.n[0] * 1.5); sfx('whoosh'); say('冲出围栏啦', 1400); }
+      if (!o.splash && chassis.position.y < -.2) { o.splash = true; o.ts = o.t; chassis.linearDamping = .92; chassis.angularDamping = .9; sfx('splash');
+        confetti(new THREE.Vector3(chassis.position.x, -.3, chassis.position.z), [0xffffff, 0xd6eef8, 0x9fd3ea], 90); say('扑通！掉进海里了<small>这趟兜风就到这里</small>', 2400); }
+      if (o.splash && o.t - o.ts > 2 && !o.left) { o.left = true; if (hooks.onExit) hooks.onExit('exit'); }
+      if (o.splash && chassis.position.y < -1.6) { chassis.velocity.set(0, 0, 0); chassis.type = CANNON.Body.STATIC; } }
 
     // sync meshes
     car.position.copy(chassis.position); car.quaternion.copy(chassis.quaternion);
@@ -1072,8 +1379,8 @@ export async function start(root, hooks = {}) {
 
     // upside down for a moment → flip back; fell off → respawn
     chassis.quaternion.vmult(new CANNON.Vec3(0, 1, 0), up);
-    if (up.y < .3 && absV < 2) { flipT += dt; if (flipT > 1.4) { flipT = 0; reset(); } } else flipT = 0;
-    if (chassis.position.y < -5) reset(true);
+    if (!overboard && up.y < .3 && absV < 2) { flipT += dt; if (flipT > 1.4) { flipT = 0; reset(); } } else flipT = 0;
+    if (!overboard && chassis.position.y < -5) reset(true);
 
     // pads
     let near = null;
@@ -1102,9 +1409,83 @@ export async function start(root, hooks = {}) {
       h.ring.material.color.setHSL(.52, 1, .6 + Math.sin(t * 4) * .1);
     }
 
+    // ---- the new venues ----
+    const P0 = chassis.position, yawNow = Math.atan2(fwdV.x, fwdV.z);
+    // drift pad: count full turns while the car keeps spinning on the pad; two in a row is a doughnut
+    let dyaw = yawNow - donut.last; if (dyaw > Math.PI) dyaw -= Math.PI * 2; if (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    if (Math.hypot(P0.x - PAD.x, P0.z - PAD.z) < PAD.r + 12 && Math.abs(dyaw) > .7 * dt) {
+      donut.sum += dyaw; donut.idle = 0;
+      const turns = Math.floor(Math.abs(donut.sum) / (Math.PI * 2));
+      if (turns > donut.shown) { donut.shown = turns; if (turns >= 2) findEgg('donut', `转了 ${turns} 圈`); else { sfx('beep'); say(`漂移 ${turns} 圈<small>别停，再转一圈</small>`, 1400); } }
+    } else if ((donut.idle += dt) > 3) { donut.sum = 0; donut.shown = 0; }
+    donut.last = yawNow;
+    // airtime: measure every real jump from take-off to landing
+    const wheelsOn = vehicle.wheelInfos.filter(w => w.raycastResult.hasHit).length;
+    if (wheelsOn === 0) { if (!air) air = { t: 0, x: P0.x, z: P0.z }; air.t += dt; }
+    else if (air) {
+      if (air.t > .45 && wheelsOn >= 2) { const d = Math.hypot(P0.x - air.x, P0.z - air.z);
+        if (d > 5) { const pb = d > jumpBest; if (pb) { jumpBest = d; localStorage.setItem('njr-game-jump', d.toFixed(1)); }
+          if (d >= 22) findEgg('jump', `飞了 ${d.toFixed(1)} 米`); else { sfx(pb ? 'finish' : 'pop'); say(`飞了 ${d.toFixed(1)} 米${pb ? ' · 新纪录' : ''}<small>滞空 ${air.t.toFixed(2)} 秒 · 过 22 米有惊喜</small>`, 2400); } } }
+      air = null;
+    }
+    // piano: each key plays its note; C to B in one go is the egg
+    { const k = Math.floor((P0.x - PIANO.x0) / PIANO.kw), key = k >= 0 && k < 7 && Math.abs(P0.z - PIANO.z) < PIANO.len / 2 ? k : -1;
+      if (key !== piano.key) { piano.key = key;
+        if (key >= 0) { sfx('note', NOTES[key]); keyMats[key].emissiveIntensity = .9;
+          piano.run = key === piano.last + 1 ? piano.run + 1 : (key === 0 ? 1 : 0); piano.last = key;
+          if (piano.run === 7) { piano.run = 0; findEgg('piano', 'Do Re Mi Fa Sol La Si'); confetti(new THREE.Vector3(PIANO.x, 0, PIANO.z), [C.coral, C.gold, C.white]); } } }
+      for (const m of keyMats) m.emissiveIntensity *= Math.exp(-dt * 3); }
+    // bowling: wait for the pins to settle, count them, put them back when the car has gone
+    { const down = p => { p.b.quaternion.vmult(UPV, tmpUp); return tmpUp.y < .8 || p.b.position.distanceTo(p.home) > .6; };
+      if (bowl.phase === 'ready') { if (pins.some(p => p.b.position.distanceTo(p.home) > .2)) { bowl.phase = 'roll'; bowl.t = 0; } }
+      else if (bowl.phase === 'roll') { if ((bowl.t += dt) > 3.5) { const n = pins.filter(down).length; bowl.phase = 'done'; bowl.t = 0;
+        if (n === 10) { findEgg('strike', '一次撞倒全部 10 个瓶'); confetti(new THREE.Vector3(BOWL.head + BOWL.d * 2, 0, BOWL.z), [0xc8102e, C.white, C.gold]); }
+        else { sfx(n ? 'finish' : 'fail'); say(`击倒 ${n} 个瓶<small>${n >= 7 ? '差一点就全中了' : '倒回去再来一次'}</small>`, 2400); } } }
+      else if ((bowl.t += dt) > 2.5 && !((P0.x - BOWL.x0) * BOWL.d > 4 && (P0.x - BOWL.x1) * BOWL.d < 6 && Math.abs(P0.z - BOWL.z) < 8)) {
+        for (const p of pins) { p.b.position.copy(p.home); p.b.quaternion.set(0, 0, 0, 1); p.b.velocity.setZero(); p.b.angularVelocity.setZero(); p.b.sleep(); }
+        bowl.phase = 'ready'; } }
+    // reverse parking: timed from when the car rolls up to the box
+    { const d = Math.hypot(P0.x - PARK.x, P0.z - PARK.z);
+      if (d < 14 && !park.t0) park.t0 = now; if (d > 20) { park.t0 = 0; park.done = false; park.warned = false; }
+      const inBox = Math.abs(P0.x - PARK.x) < .9 && Math.abs(P0.z - PARK.z) < 1.2;
+      if (inBox && absV < .4 && !park.done) { park.hold += dt;
+        if (park.hold > 1) { if (fwdV.z > .85) { park.done = true; const t = (now - park.t0) / 1000, pb = !parkBest || t < parkBest; if (pb) { parkBest = t; localStorage.setItem('njr-game-park', t.toFixed(1)); }
+            sfx(pb ? 'egg' : 'finish'); say(`入库成功 · ${t.toFixed(1)} 秒${pb ? ' · 新纪录' : ''}<small>车头朝外，停得很正</small>`, 2800); }
+          else if (!park.warned) { park.warned = true; sfx('fail'); say('车头要朝外<small>倒着开进去</small>', 2000); } } }
+      else park.hold = 0; }
+    // the lap: cross the line going the arrows' way, pass the seven checkpoints in order, cross it again
+    { const dx = P0.x - LAP.x, dz = P0.z - LAP.z, along = dx * LAP.tx + dz * LAP.tz, across = -dx * LAP.tz + dz * LAP.tx, vAlong = chassis.velocity.x * LAP.tx + chassis.velocity.z * LAP.tz;
+      const onLine = Math.abs(along) < 1.6 && Math.abs(across) < RW / 2 + 1.5;
+      if (!lap && onLine && lapCool <= 0) {
+        if (vAlong > 3) { lap = { t: 0, i: 0, wrong: 0 }; sfx('beep'); say('环岛赛开始<small>顺着路面箭头跑，黄色光柱是下一个检查点</small>', 2600); timerEl.classList.add('on'); }
+        else if (vAlong < -3) { lapCool = 2.5; say('环岛赛要顺着箭头跑<small>掉个头再过起点</small>', 2000); } }
+      lapCool -= dt;
+      if (lap) { lap.t += dt; if (!run) timerEl.textContent = fmt(lap.t);
+        const ni = CPS[lap.i];
+        if (ni !== undefined) { const c = ringAt(ni); if (Math.hypot(P0.x - c.x, P0.z - c.z) < 9) { lap.i++; sfx('beep'); say(lap.i === CPS.length ? '最后冲回起点' : `检查点 ${lap.i} / ${CPS.length}`, 1000); } }
+        const rr = ringAt(ringNear(P0.x, P0.z)), offR = Math.hypot(P0.x - rr.x, P0.z - rr.z), vT = chassis.velocity.x * rr.tx + chassis.velocity.z * rr.tz;
+        lap.wrong = vT < -2 && offR < 8 ? lap.wrong + dt : Math.min(lap.wrong, 0); if (lap.wrong > 1.2) { lap.wrong = -4; sfx('fail'); say('方向反了<small>掉头，跟着箭头走</small>', 1600); }
+        if (lap.i === CPS.length && onLine && vAlong > 0) { const t = lap.t, pb = !lapBest || t < lapBest; lap = null; lapCool = 3; if (pb) { lapBest = t; localStorage.setItem('njr-game-lap', t.toFixed(2)); }
+          sfx(pb ? 'egg' : 'finish'); say(`环岛一圈 ${fmt(t)}${pb ? ' · 新纪录' : ''}`, 3200); setTimeout(() => { if (!run && !lap) timerEl.classList.remove('on'); }, 2400); }
+        else if (offR > 40 || lap.t > 300) { lap = null; sfx('fail'); say('离开赛道太远<small>环岛赛取消了</small>', 1800); if (!run) timerEl.classList.remove('on'); } }
+      const nb = lap && CPS[lap.i] !== undefined ? ringAt(CPS[lap.i]) : lap ? LAP : null;
+      circuitFx.beacon.visible = !!nb; if (nb) { circuitFx.beacon.position.set(nb.x, 0, nb.z); circuitFx.arrow.position.y = 6 + Math.sin(now / 250) * .5; circuitFx.arrow.rotation.y += dt * 2; }
+      circuitFx.flags.forEach((m, k) => { m.emissiveIntensity = lap && k === lap.i ? 1.2 : 0; }); }
+    // the lighthouse: at night it is an egg
+    { const near = Math.hypot(P0.x - LIGHT.x, P0.z - LIGHT.z) < 10;
+      if (near && !lightNear) { if (lampOn > .5) findEgg('night', '灯塔在夜里替你亮着'); else say('灯塔<small>天黑以后再来看看</small>', 2000); }
+      lightNear = near; }
+    if (beamM) { beamM.opacity = .16 * lampOn; lanternM.emissiveIntensity = .3 + 2.2 * lampOn; }
+    // check-ins: every place on the map, once
+    for (const sp of spots) if (!visited.has(sp.name) && Math.hypot(P0.x - sp.x, P0.z - sp.z) < 9) {
+      visited.add(sp.name); localStorage.setItem('njr-game-visited', JSON.stringify([...visited]));
+      if (visited.size >= spots.length) findEgg('tour', `${spots.length} 个地点都去过了`);
+      else if (toastT <= 0) say(`${sp.name}<small>打卡 ${visited.size} / ${spots.length}</small>`, 1500);
+    }
+
     // the 100 m strip
     const inLane = Math.abs(chassis.position.z - STRIP.z) < STRIP.w / 2 + .6, cx = chassis.position.x;
-    if (!run && inLane && cx > STRIP.x0 && cx < STRIP.x0 + 1.5 && chassis.velocity.x > 0) { run = { t: 0, back: 0, n: 0 }; timerEl.classList.add('on'); sfx('beep'); }
+    if (!run && !lap && inLane && cx > STRIP.x0 && cx < STRIP.x0 + 1.5 && chassis.velocity.x > 0) { run = { t: 0, back: 0, n: 0 }; timerEl.classList.add('on'); sfx('beep'); }
     if (run) {
       run.t += dt; run.n++; if (speed < -1) run.back++; timerEl.textContent = fmt(run.t);
       if (!inLane || cx < STRIP.x0 - 2) { run = null; timerEl.classList.remove('on'); sfx('fail'); say('出了跑道，这次不算'); }
@@ -1184,16 +1565,18 @@ export async function start(root, hooks = {}) {
 
     lampK += ((lightsOn ? 1 : 0) - lampK) * (1 - Math.exp(-dt * 8));
     const L = car.userData.lamps;
-    L.beamM.opacity = .55 * lampK; car.userData.beams.forEach(b => { b.visible = lampK > .02; });
+    L.heads.forEach(h => { h.intensity = 22 * lampK; });
     L.lightM.emissiveIntensity = .12 + 1.5 * lampK;
     for (const f of anims) f(dt, now / 1000);
-    L.tailM.emissiveIntensity += (((kDown || hand) ? 1.8 : .3) - L.tailM.emissiveIntensity) * (1 - Math.exp(-dt * 14));
+    // brake lamps only when actually braking; the tail glows softly whenever the headlights are on; reversing lamps when going backwards
+    L.tailM.emissiveIntensity += (((braking || hand) ? 2 : .25 + .5 * lampK) - L.tailM.emissiveIntensity) * (1 - Math.exp(-dt * 14));
+    L.revM.emissiveIntensity += ((kDown && !braking && speed < .3 ? 1.8 : 0) - L.revM.emissiveIntensity) * (1 - Math.exp(-dt * 14));
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.classList.remove('on'); }
     drawMap(mini, miniSize, false); if (mapOpen) drawMap(bigCv, bigSize, true);
     renderer.render(scene, camera);
   };
   raf = requestAnimationFrame(loop);
-  say('WASD 或方向键开车<small>开进建筑门口的停车位，会升起全息投影 · M 看地图</small>', 3600);
+  say('WASD 或方向键开车<small>M 打开地图，14 个地点、10 个彩蛋等你找</small>', 3600);
 
   /* ---------- teardown ---------- */
   return function stop() {
