@@ -453,6 +453,7 @@ export async function start(root, hooks = {}) {
   hold('.g-brake', 'brake'); hold('.g-boost', 'boost');
   $('.g-reset').addEventListener('click', () => { reset(); sfx('pop'); });
   $('.g-light').addEventListener('click', () => setLights(!lightsOn));
+  $('.g-horn').addEventListener('pointerdown', e => { e.preventDefault(); if (audio && audio.ctx.state === 'suspended') audio.ctx.resume().then(() => sfx('horn')); else sfx('horn'); });
   prompt.addEventListener('click', () => activePad && activate(activePad));
   let zoom = 1;
   const onWheel = e => { e.preventDefault(); zoom = THREE.MathUtils.clamp(zoom * (1 + e.deltaY * .001), .6, 1.7); };
