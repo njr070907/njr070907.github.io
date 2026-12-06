@@ -47,6 +47,14 @@ a{color:inherit;text-decoration:none}
 #bg{position:fixed;inset:0;width:100%;height:100%;z-index:0;display:block}
 main,nav,footer{position:relative;z-index:1}
 #three{position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;display:block}
+/* the record you picked, blown up and blurred behind the page, the way music players do it; a veil of the theme colour keeps text readable */
+.coverbg{position:fixed;inset:0;z-index:0;pointer-events:none;overflow:hidden;opacity:0;transition:opacity 1.6s var(--ease)}
+.coverbg.on{opacity:1}
+.coverbg i{position:absolute;inset:-30%;background:center/cover no-repeat;filter:blur(70px) saturate(1.35);opacity:0;transition:opacity 1.6s var(--ease);animation:cbDrift 36s ease-in-out infinite alternate}
+.coverbg i.on{opacity:1}
+.coverbg::after{content:"";position:absolute;inset:0;background:var(--bg);opacity:.5}
+@keyframes cbDrift{from{transform:scale(1) rotate(0deg)}to{transform:scale(1.15) rotate(10deg)}}
+@media (prefers-reduced-motion:reduce){.coverbg i{animation:none}}
 .loader .lnote{display:flex;align-items:center;gap:18px}
 .skip{appearance:none;border:1px solid rgba(216,243,232,.45);background:none;color:#d8f3e8;border-radius:999px;padding:9px 18px;font:13px var(--en),"PingFang SC",sans-serif}
 .skip:hover,.skip:focus-visible{background:rgba(216,243,232,.12);outline:none}
@@ -62,13 +70,14 @@ main,nav,footer{position:relative;z-index:1}
 .roll .ch{display:inline-block;position:relative;overflow:hidden;vertical-align:top}
 .roll .ch>span{display:block;transition:transform .55s var(--ease);transition-delay:calc(var(--i)*24ms)}
 .roll .ch>.b{position:absolute;left:0;top:100%}
+.roll .ch>span::before{content:attr(data-c)}
 .roll:hover .ch>span,a:hover .roll .ch>span,button:hover .roll .ch>span,a:focus-visible .roll .ch>span{transform:translateY(-100%)}
 
 /* nav */
 nav{position:fixed;top:0;left:0;right:0;z-index:20;display:flex;justify-content:space-between;align-items:center;padding:22px max(5vw,20px);color:var(--ink)}
 nav .links{display:flex;gap:clamp(16px,2.6vw,36px);font-size:15px}
 nav .logo{font-weight:500}
-.en{letter-spacing:-.13em}.roll .ch:has(.en){margin-right:-.13em}.player .title{letter-spacing:-.04em}
+.en{letter-spacing:-.13em}.roll .ch.lat{margin-right:-.13em}.player .title{letter-spacing:-.04em}
 @media (max-width:600px){nav .links a:not(:first-child):not(:last-child){display:none}}
 
 /* hero */
@@ -191,11 +200,10 @@ nav .logo{font-weight:500}
 .pitch .p2 circle:not(.halo){opacity:.85}.pitch .p3 circle:not(.halo){opacity:.7}
 .fav .club{display:flex;align-items:center;gap:12px}
 .fav .club img{width:40px;height:40px;flex:none;filter:drop-shadow(0 4px 10px rgba(0,0,0,.25))}
-.idol{display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr);gap:clamp(24px,4vw,72px);margin-top:clamp(64px,8vw,120px);padding-top:clamp(32px,4vw,56px);border-top:1px solid var(--line);align-items:start}
-.idol .ph{margin:0;position:sticky;top:90px;border-radius:14px;overflow:hidden;box-shadow:0 30px 80px -30px rgba(0,0,0,.5)}
-.idol .ph img{display:block;width:100%;height:auto}
-.idol .ph figcaption{position:absolute;left:14px;top:12px;font-size:12px;color:#fff;background:rgba(0,0,0,.35);padding:2px 10px;border-radius:999px;backdrop-filter:blur(6px)}
-.idol h3{margin:6px 0 0;font-size:clamp(44px,5.6vw,92px);line-height:1}
+.idol{display:grid;grid-template-columns:clamp(96px,11vw,150px) minmax(0,1fr);gap:clamp(18px,3vw,40px);margin-top:clamp(48px,6vw,88px);padding-top:clamp(28px,3vw,44px);border-top:1px solid var(--line);align-items:start}
+.idol .ph{margin:0;border-radius:12px;overflow:hidden;box-shadow:0 18px 40px -20px rgba(0,0,0,.5);aspect-ratio:3/4}
+.idol .ph img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 20%}
+.idol h3{margin:6px 0 0;font-size:clamp(32px,3.6vw,56px);line-height:1}
 .idol .sub{color:var(--dim);font-size:14px;margin-top:10px}
 .idol .tlb{appearance:none;border:0;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;width:100%;margin-top:28px;padding:18px 0;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:18px;text-align:left;font-size:clamp(18px,1.6vw,22px);cursor:pointer}
 .idol .tlb .n{font-size:13px;color:var(--dim)}
@@ -206,8 +214,7 @@ nav .logo{font-weight:500}
 .idol .tlb[aria-expanded="true"] .pl{transform:rotate(45deg)}
 .idol .tlw{display:grid;grid-template-rows:0fr;transition:grid-template-rows .7s var(--ease)}
 .idol .tlw>div{overflow:hidden;min-height:0}
-.idol ol.old{padding-top:14px}.idol ol.old::before{bottom:0}.idol ol.recent{padding-top:0}.idol ol.recent::before{top:0}
-.idol .tlb+.tlw:not(.open)+ol.recent{padding-top:14px}
+.idol ol.old{padding-top:14px}
 .idol .tlw.open{grid-template-rows:1fr}
 .idol ol{list-style:none;margin:0;padding:0;position:relative}
 .idol ol::before{content:"";position:absolute;left:5.6em;top:6px;bottom:6px;width:1px;background:var(--line)}
@@ -216,7 +223,7 @@ nav .logo{font-weight:500}
 .idol .yr{font-size:14px;color:var(--accent);font-variant-numeric:tabular-nums;padding-top:3px;padding-right:10px;text-align:right}
 .idol .cl{font-size:12px;color:var(--dim)}
 .idol li p{margin:2px 0 0;font-size:clamp(15px,1.25vw,18px);line-height:1.6}
-@media (max-width:820px){.idol{grid-template-columns:1fr}.idol .ph{position:relative;top:0;max-width:420px}}
+@media (max-width:520px){.idol{grid-template-columns:84px minmax(0,1fr)}}
 @media (max-width:820px){.track .grid2{grid-template-columns:1fr}}
 
 /* playground */
@@ -229,7 +236,6 @@ nav .logo{font-weight:500}
 .contact .grid{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:40px;margin-top:60px;padding-top:40px;border-top:1px solid var(--line)}
 .contact .mail{font-size:clamp(22px,2.6vw,36px)}
 .contact .mail{display:inline-block}
-.contact .mail2{display:block;margin-top:6px;font-size:15px;color:var(--dim)}
 .contact .circle{display:grid;place-items:center;text-decoration:none}
 .socials .copy{appearance:none;border:0;background:none;color:inherit;font:inherit;padding:0;display:inline-flex;align-items:baseline;gap:6px;cursor:pointer}
 .socials .copy small{font-size:12px;color:var(--dim)}
@@ -391,7 +397,7 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
 }
 .stats{position:fixed;left:16px;bottom:16px;z-index:60;background:#0b1f3a;color:#fdfcf7;border-radius:999px;padding:10px 18px;font-size:13px;letter-spacing:-.13em;box-shadow:0 14px 30px -14px rgba(11,31,58,.6)}
 .stats b{font-weight:700;margin:0 .5em 0 .35em}
-@media (pointer:coarse){nav a,.socials a,.socials .copy,.mail2,#replay{padding:10px 10px;margin:-10px -10px}}
+@media (pointer:coarse){nav a,.socials a,.socials .copy,#replay{padding:10px 10px;margin:-10px -10px}}
 @media (prefers-reduced-motion:reduce){.cue i{animation:none}}
 </style>
 <link rel="modulepreload" href="./vendor/three.module.min.js" crossorigin>
@@ -399,6 +405,7 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
 <body>
 <div class="loader" id="loader"><span class="n" id="count"></span><div class="lnote"><small>爱听Jay的NJR · 造梦者</small><button id="skip" class="skip">跳过</button></div></div>
 <canvas id="bg"></canvas>
+<div class="coverbg" id="coverbg" aria-hidden="true"><i></i><i></i></div>
 <canvas id="three" aria-hidden="true"></canvas>
 
 <nav>
@@ -466,20 +473,18 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
           <g class="pt p3"><circle class="halo" cx="182" cy="54" r="5" style="animation-delay:1.6s"/><circle cx="182" cy="54" r="4.8"/><text class="rk" x="182" y="57" text-anchor="middle">3</text><text x="182" y="73" text-anchor="middle">右边锋</text></g>
         </svg>
         <dl class="fav">
-          <div><dt>最喜欢的球星</dt><dd>Neymar<small>巴萨时期穿 11 号</small></dd></div>
-          <div><dt>最喜欢的球队</dt><dd class="club"><img src="works/barca.svg" alt="巴塞罗那队徽" width="40" height="40" loading="lazy"><span>巴塞罗那<i class="bl"></i></span></dd></div>
+                    <div><dt>最喜欢的球队</dt><dd class="club"><img src="works/barca.svg" alt="巴塞罗那队徽" width="40" height="40" loading="lazy"><span>巴塞罗那<i class="bl"></i></span></dd></div>
         </dl>
       </div>
     </div>
     <div class="idol">
-      <figure class="ph"><img src="works/neymar.webp" alt="内马尔" width="820" height="1091" loading="lazy" decoding="async"><figcaption>偶像</figcaption></figure>
+      <figure class="ph"><img src="works/neymar.webp" alt="内马尔" width="820" height="1091" loading="lazy" decoding="async"></figure>
       <div class="tl">
         <span class="label">我的偶像</span>
         <h3 class="display">Neymar Jr</h3>
-        <div class="sub">巴西 · 前锋 · 1992 年生 · 现效力桑托斯</div>
-        <button class="tlb" id="tlb" aria-expanded="false" aria-controls="tlw" data-cursor="link"><span>更早经历</span><span class="n">8 段</span><span class="pl" aria-hidden="true"></span></button>
-        <div class="tlw" id="tlw"><div><ol class="old"><li><span class="yr">2009</span><div><span class="cl">桑托斯</span><p>17 岁在桑托斯一线队首秀</p></div></li><li><span class="yr">2010</span><div><span class="cl">巴西队</span><p>国家队首秀对美国，首秀就进球</p></div></li><li><span class="yr">2011</span><div><span class="cl">桑托斯</span><p>拿下南美解放者杯；对弗拉门戈的进球获普斯卡什奖</p></div></li><li><span class="yr">2013</span><div><span class="cl">巴西队 · 巴塞罗那</span><p>联合会杯冠军和金球奖；夏天加盟巴塞罗那，穿 11 号</p></div></li><li><span class="yr">2015</span><div><span class="cl">巴塞罗那</span><p>和梅西、苏亚雷斯组成 MSN，拿下欧冠、西甲、国王杯三冠王</p></div></li><li><span class="yr">2016</span><div><span class="cl">巴西队</span><p>里约奥运会决赛罚进制胜点球，巴西男足第一枚奥运金牌</p></div></li><li><span class="yr">2017</span><div><span class="cl">巴黎圣日耳曼</span><p>2.22 亿欧元转会，至今仍是世界纪录</p></div></li><li><span class="yr">2018–23</span><div><span class="cl">巴黎圣日耳曼</span><p>五次法甲冠军，2020 年打进欧冠决赛</p></div></li></ol></div></div>
-        <ol class="recent"><li><span class="yr">2023</span><div><span class="cl">巴西队 · 利雅得新月</span><p>超越贝利成为巴西队历史射手王；转会沙特，同年膝盖十字韧带重伤</p></div></li><li><span class="yr">2025</span><div><span class="cl">桑托斯</span><p>回到出道的桑托斯</p></div></li><li><span class="yr">2026</span><div><span class="cl">巴西队</span><p>第四届世界杯进球（对挪威），赛后告别国家队，留下 80 球的队史纪录</p></div></li></ol>
+        <div class="sub">巴西队历史射手王，80 球 · 巴萨时期的 11 号 · 2026 年世界杯后告别国家队</div>
+        <button class="tlb" id="tlb" aria-expanded="false" aria-controls="tlw" data-cursor="link"><span>生涯经历</span><span class="n">11 段</span><span class="pl" aria-hidden="true"></span></button>
+        <div class="tlw" id="tlw"><div><ol class="old"><li><span class="yr">2009</span><div><span class="cl">桑托斯</span><p>17 岁在桑托斯一线队首秀</p></div></li><li><span class="yr">2010</span><div><span class="cl">巴西队</span><p>国家队首秀对美国，首秀就进球</p></div></li><li><span class="yr">2011</span><div><span class="cl">桑托斯</span><p>拿下南美解放者杯；对弗拉门戈的进球获普斯卡什奖</p></div></li><li><span class="yr">2013</span><div><span class="cl">巴西队 · 巴塞罗那</span><p>联合会杯冠军和金球奖；夏天加盟巴塞罗那，穿 11 号</p></div></li><li><span class="yr">2015</span><div><span class="cl">巴塞罗那</span><p>和梅西、苏亚雷斯组成 MSN，拿下欧冠、西甲、国王杯三冠王</p></div></li><li><span class="yr">2016</span><div><span class="cl">巴西队</span><p>里约奥运会决赛罚进制胜点球，巴西男足第一枚奥运金牌</p></div></li><li><span class="yr">2017</span><div><span class="cl">巴黎圣日耳曼</span><p>2.22 亿欧元转会，至今仍是世界纪录</p></div></li><li><span class="yr">2018–23</span><div><span class="cl">巴黎圣日耳曼</span><p>五次法甲冠军，2020 年打进欧冠决赛</p></div></li><li><span class="yr">2023</span><div><span class="cl">巴西队 · 利雅得新月</span><p>超越贝利成为巴西队历史射手王；转会沙特，同年膝盖十字韧带重伤</p></div></li><li><span class="yr">2025</span><div><span class="cl">桑托斯</span><p>回到出道的桑托斯</p></div></li><li><span class="yr">2026</span><div><span class="cl">巴西队</span><p>第四届世界杯进球（对挪威），赛后告别国家队，留下 80 球的队史纪录</p></div></li></ol></div></div>
       </div>
     </div>
   </section>
@@ -488,7 +493,7 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
     <div>
       <span class="label">小游戏</span>
       <h2 class="display"><span class="roll">Playground</span></h2>
-      <p>开着一辆小车在一座海岛上乱逛：撞倒 NJR，跑一趟 100 米和本人比，飞坡、漂移、往球门里推球。开到建筑门口，作品、歌单和联系方式会用全息投影升起来。</p>
+      <p>开着一辆小车在海岛上兜风：跑一圈有 S 弯和掉头弯的环岛赛，打保龄球、弹钢琴、倒车入库、冲飞跃台，岛上还藏着 10 个彩蛋。开到建筑门口，作品、歌单和联系方式会用全息投影升起来。小心岛边的围栏，撞上去就连车带人掉进海里。</p>
     </div>
     <button class="circle" id="driveBtn" data-mag data-cursor="link"><span class="t"><span class="roll">上车</span></span></button>
   </section>
@@ -499,12 +504,10 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
     <div class="grid">
       <div>
         <a class="mail" href="mailto:njr070907@gmail.com" data-cursor="link">njr070907@gmail.com</a>
-        <a class="mail2" href="mailto:lin_qqmail@foxmail.com" data-cursor="link">lin_qqmail@foxmail.com</a>
         <div class="socials" style="margin-top:22px">
           <a href="https://github.com/njr070907" target="_blank" rel="noopener" data-cursor="link"><span class="roll">GitHub</span></a>
           <a href="https://x.com/Neymar070907" target="_blank" rel="noopener" data-cursor="link"><span class="roll">X</span></a>
           <a href="https://www.instagram.com/njr070907/" target="_blank" rel="noopener" data-cursor="link"><span class="roll">Instagram</span></a>
-          <button class="copy" data-copy="9530063437" data-cursor="link" title="复制小红书号"><span class="roll">小红书</span><small>9530063437</small></button>
           <button class="copy" data-copy="LinNJR8718" data-cursor="link" title="复制抖音号"><span class="roll">抖音</span><small>LinNJR8718</small></button>
         </div>
       </div>
@@ -635,15 +638,18 @@ const words = ['造梦者', '<em>Agent Builder</em>', 'Vibe Coding', '<em>起步
 $('mq').innerHTML = [0, 1].map(() => `<span>${words.join(' / ')} /</span>`).join('');
 
 /* ---------- letter roll ---------- */
-document.querySelectorAll('.roll').forEach(el => {
-  const txt = el.textContent; el.textContent = '';
-  const sr = document.createElement('span'); sr.className = 'sr'; sr.textContent = txt; el.append(sr);   // the name screen readers read (aria-label on a plain span is ignored)
+/* the text lives once, in .sr (for screen readers, search engines and copy-paste); the two rolling copies are drawn by CSS from data-c, so they are not text at all */
+const rollify = el => {
+  const txt = el.textContent; el.textContent = ''; el.classList.add('roll');
+  const sr = document.createElement('span'); sr.className = 'sr'; sr.textContent = txt; el.append(sr);
   [...txt].forEach((c, i) => {
     const ch = document.createElement('span'); ch.className = 'ch'; ch.style.setProperty('--i', i); ch.setAttribute('aria-hidden', 'true');
-    const a = document.createElement('span'); a.className = 'a'; a.textContent = c === ' ' ? ' ' : c;
-    const b = a.cloneNode(true); b.className = 'b'; ch.append(a, b); el.append(ch);
+    if (/[A-Za-z0-9]/.test(c)) ch.classList.add('lat');
+    const a = document.createElement('span'); a.className = 'a'; a.dataset.c = c === ' ' ? ' ' : c;
+    const b = a.cloneNode(); b.className = 'b'; ch.append(a, b); el.append(ch);
   });
-});
+};
+document.querySelectorAll('.roll').forEach(rollify);
 const splitChars = el => { const t = el.textContent; el.textContent = ''; return [...t].map(c => { const s = document.createElement('span'); s.className = 'ch'; s.textContent = c; s.setAttribute('aria-hidden', 'true'); el.append(s); return s; }); };
 const heroChars = [...$('heroName').querySelectorAll('.w')].flatMap(splitChars);
 const contactChars = splitChars($('contactTitle'));
@@ -674,7 +680,7 @@ function art([a, b, c], k) {
   return cv.toDataURL('image/jpeg', .85);
 }
 $('rows').innerHTML = projects.map((p, i) => `<li><a href="#work/${p.id}" data-case="${i}" data-i="${i}" data-cursor="查看"><span class="pn display"><span class="roll-later">${p.n}</span></span><span class="pd">${p.d}</span><span class="py">${p.y}</span></a></li>`).join('');
-document.querySelectorAll('.roll-later').forEach(el => { el.className = 'roll'; const t = el.textContent; el.textContent = ''; [...t].forEach((c, i) => { const ch = document.createElement('span'); ch.className = 'ch'; ch.style.setProperty('--i', i); const a = document.createElement('span'); a.className = 'a'; a.textContent = c; const b = a.cloneNode(true); b.className = 'b'; ch.append(a, b); el.append(ch); }); });
+document.querySelectorAll('.roll-later').forEach(el => { el.classList.remove('roll-later'); rollify(el); });
 const preview = $('preview');
 preview.innerHTML = projects.map((p, i) => `<img alt="" src="${p.shots ? p.shots[0][0] : art(p.c, i)}" style="opacity:0">`).join('');
 document.fonts.ready.then(() => preview.querySelectorAll('img').forEach((im, i) => { if (!projects[i].shots) im.src = art(projects[i].c, i); }));  /* redraw once the font has arrived */
@@ -773,7 +779,7 @@ async function openGame() {
 }
 /* what the holograms in the game show: read from this page, so the two never disagree */
 function gameContact() {
-  const c = $('contact'), rows = [...c.querySelectorAll('a.mail, a.mail2')].map(a => ['邮箱', a.textContent.trim()]);
+  const c = $('contact'), rows = [...c.querySelectorAll('a.mail')].map(a => ['邮箱', a.textContent.trim()]);
   const site = { 'github.com': 'GitHub', 'x.com': 'X', 'www.instagram.com': 'Instagram' };   /* names from the address: the rolling link text holds each letter twice */
   c.querySelectorAll('a[target="_blank"]').forEach(a => { const u = new URL(a.href); rows.push([site[u.hostname] || u.hostname, u.pathname.split('/').filter(Boolean).pop() || '']); });
   c.querySelectorAll('.copy[data-copy]').forEach(b => rows.push([b.title.replace(/^复制|号$/g, ''), b.dataset.copy]));
@@ -819,7 +825,6 @@ gsap.from('.idol .ph', { clipPath: 'inset(100% 0 0 0)', duration: 1.3, ease: 'ex
     if (o) gsap.fromTo(lis, { y: 18, opacity: 0 }, { y: 0, opacity: 1, duration: .7, ease: 'expo.out', stagger: .05, delay: .1 });
     else b.getBoundingClientRect().top < 0 && b.scrollIntoView({ block: 'center' });
     setTimeout(() => ScrollTrigger.refresh(), 750); }); }
-gsap.from('.idol ol.recent li', { y: 24, opacity: 0, duration: .9, ease: 'expo.out', stagger: .08, scrollTrigger: { trigger: '.idol ol.recent', start: 'top 88%' } });
 board.addEventListener('click', race);
 
 /* statement lights up as you read */
@@ -854,9 +859,19 @@ window.__njr = { theme: cur, audio: { low: 0, kick: 0 } };   /* shared with the 
 const rgb = a => `rgb(${a.map(Math.round)})`;
 const applyVars = () => { const r = document.documentElement.style; r.setProperty('--bg', rgb(cur.bg)); r.setProperty('--ink', rgb(cur.ink)); r.setProperty('--accent', rgb(cur.ac)); };
 let sectionTheme = 'mint', artistTheme = null;
+const coverBg = document.getElementById('coverbg'), cbLayers = [...coverBg.children]; let cbKey = null, cbFlip = 0;
+function showCover(k) {   /* crossfade between two layers, so one record melts into the next */
+  if (k === cbKey) return; cbKey = k;
+  if (!k) { coverBg.classList.remove('on'); return; }
+  const next = cbLayers[cbFlip ^= 1], url = cover(k, 300), im = new Image();
+  im.onload = () => { if (cbKey !== k) return; next.style.backgroundImage = `url("${url}")`; cbLayers.forEach(l => l.classList.toggle('on', l === next)); coverBg.classList.add('on'); };
+  im.src = url;
+}
 function setTheme(name) {
-  const t = themes[name], o = { duration: .9, ease: 'power2.out' };
-  gsap.to(cur.bg, { endArray: t.bg, ...o, onUpdate: applyVars }); gsap.to(cur.ink, { endArray: t.ink, ...o }); gsap.to(cur.ac, { endArray: t.ac, ...o }); gsap.to(cur.field, { endArray: fieldOf(name), duration: 1.4, ease: 'power2.out' });
+  showCover(albums[name] ? name : null);
+  /* overwrite: a quick scroll through several sections must not leave older tweens fighting over the same colours; every tween repaints the CSS vars */
+  const t = themes[name], o = { duration: .9, ease: 'power2.out', overwrite: true, onUpdate: applyVars, onComplete: applyVars };
+  gsap.to(cur.bg, { endArray: t.bg, ...o }); gsap.to(cur.ink, { endArray: t.ink, ...o }); gsap.to(cur.ac, { endArray: t.ac, ...o }); gsap.to(cur.field, { endArray: fieldOf(name), duration: 1.4, ease: 'power2.out' });
 }
 let pickTheme = null;
 const refreshTheme = () => setTheme(artistTheme || pickTheme || sectionTheme);
@@ -934,62 +949,19 @@ if (gl) {
   const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
   const prog = gl.createProgram();
   gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 p;void main(){gl_Position=vec4(p,0.,1.);}'));
-  gl.getExtension('OES_standard_derivatives');
-  /* a topographic map you fly over: scrolling moves the ground forward, each section has its own relief; the cursor stirs it, the bass lifts it */
-  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `#extension GL_OES_standard_derivatives : enable
-precision highp float;
-uniform vec2 uR,uM;uniform float uT,uLow,uS,uRough;uniform vec3 uBg,uTint;uniform vec3 uF[16];
+  /* the page itself is just the theme colour with a fine film grain; the picture comes from the record (see .coverbg) */
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `precision highp float;
+uniform vec2 uR;uniform float uT;uniform vec3 uBg;
 float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*f*(f*(f*6.-15.)+10.);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+vec2(1.,1.)),f.x),f.y);}
-float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<3;i++){v+=a*n(p);p=p*2.01+vec2(1.7,9.2);a*=.5;}return v;}
-float t;
-float H(vec2 p){return mix(.5,fbm(p*1.15+vec2(t,-t*.6)+.7*fbm(p*1.6-vec2(t*.5,-t*.3))),uRough);}
-/* the colour field: a 4x4 blur of the album cover (or of the default theme), stretched over the screen and slowly stirred */
-vec3 field(vec2 uv){vec2 q=clamp(vec2(uv.x,1.-uv.y),0.,1.)*3.;vec3 c=vec3(0.);float ws=0.;
-for(int i=0;i<16;i++){float fi=float(i);vec2 cell=vec2(mod(fi,4.),floor(fi/4.));vec2 d=1.-clamp(abs(q-cell),0.,1.);d=d*d*(3.-2.*d);float w=d.x*d.y;c+=uF[i]*w;ws+=w;}
-return c/max(ws,1e-4);}
-/* the screen is a window tilted over the ground: the top of the page is farther away */
-vec2 ground(vec2 uv,float asp){float z=1.+uv.y*1.1;float sc=1.+.9*clamp(1.-asp,0.,1.);return (vec2((uv.x-.5)*asp*z,uv.y*(1.+uv.y*.9))+vec2(0.,uS))*sc;}   /* sc: phones see a wider patch, not a blown-up one */
-void main(){vec2 uv=gl_FragCoord.xy/uR;float asp=uR.x/uR.y;
-t=uT*.035;
-vec2 p=ground(uv,asp),m=ground(uM,asp);
-vec2 d=p-m;float md=length(d);
-float a=exp(-md*md*9.)*1.4;p=m+mat2(cos(a),-sin(a),sin(a),cos(a))*d;
-float f0=H(p);
-float e=.006*(1.+uv.y*1.1);
-vec2 g=vec2(H(p+vec2(e,0.))-f0,H(p+vec2(0.,e))-f0)/e;
-float f=f0+exp(-md*md*12.)*(.05+uLow*.22);
-/* hillshade, light from the upper left */
-vec3 nr=normalize(vec3(-g*.9,1.));
-float sh=dot(nr,normalize(vec3(-.6,.55,.58)))-.58;
-/* hypsometric tint: higher ground leans toward the ink colour, in quiet steps */
-float k=f*26.;
-float band=floor(k)/26.;
-float tint=smoothstep(.3,.95,mix(f,band,.6))*.15;
-vec2 fw=uv+(vec2(fbm(uv*2.2+vec2(t*.7,0.)),fbm(uv*2.2+vec2(5.2,-t*.6)))-.5)*.22;
-vec3 fc=field(fw);
-/* keep the cover's hues but pull its lightness toward the theme background, so text stays readable on every patch */
-vec3 Lw=vec3(.2126,.7152,.0722);float lf=dot(fc,Lw),lb=dot(uBg,Lw);
-fc=clamp(fc*(mix(lf,lb,.6)/max(lf,.02)),0.,1.);
-vec3 col=mix(fc,uTint,tint);
-col+=clamp(sh,-.6,.4)*.2*mix(vec3(1.),uTint,.2);
-/* contour lines, fading with distance */
-float w=fwidth(k);
-float dd=abs(fract(k+.5)-.5);
-float line=1.-smoothstep(w*.6,w*1.6,dd);
-float major=step(abs(mod(floor(k+.5),5.)),.5);
-float fog=1.-uv.y*.45;
-float al=line*mix(.12,.32,major)*(1.+uLow*.9)*fog;
-col=mix(col,uTint,al+exp(-md*2.6)*.03);
-/* haze at the horizon */
-col=mix(col,fc,smoothstep(.55,1.,uv.y)*.35);
-col+=(h(gl_FragCoord.xy+fract(uT))-.5)*.018;
+void main(){vec2 uv=gl_FragCoord.xy/uR;
+vec3 col=uBg*(1.-.035*length(uv-vec2(.5,.45)));   /* the faintest vignette */
+col+=(h(gl_FragCoord.xy+fract(uT))-.5)*.014;
 gl_FragColor=vec4(col,1.);}`));
   gl.linkProgram(prog); gl.useProgram(prog);
   const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
   const loc = gl.getAttribLocation(prog, 'p'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-  bgU = Object.fromEntries(['uR', 'uM', 'uT', 'uLow', 'uBg', 'uTint', 'uS', 'uRough', 'uF'].map(k => [k, gl.getUniformLocation(prog, k)]));
+  bgU = Object.fromEntries(['uR', 'uT', 'uBg'].map(k => [k, gl.getUniformLocation(prog, k)]));
 }
 /* quality governor: if frames run slow for a couple of seconds, render the backgrounds at a lower resolution.
    It only steps down within a visit; touch devices start one step lower. */
@@ -1036,8 +1008,7 @@ addEventListener('drop', e => { e.preventDefault(); addFiles(e.dataTransfer.file
 
 /* ---------- frame loop ---------- */
 const skewEls = document.querySelectorAll('[data-skew]'), mq = $('mq');
-let skew = 0, mqX = 0, mqDir = 1, bm = [.5, .5], rough = .6, flyS = 0; const fieldBuf = new Float32Array(48);
-const relief = [['.hero', .62], ['.about', .9], ['.work', 1.55], ['.music', 1.05], ['.track', .4], ['.play', 1.25], ['.contact', .8]].map(([q, r]) => [document.querySelector(q), r]).filter(x => x[0]);
+let skew = 0, mqX = 0, mqDir = 1;
 gsap.ticker.add((time, dms) => {
   if (window.__njr.gameOpen) return;   /* the game covers everything */
   governor(dms);
@@ -1061,17 +1032,10 @@ gsap.ticker.add((time, dms) => {
     lowAvg += (low - lowAvg) * (1 - Math.exp(-dt * 2));
   } else low *= Math.exp(-dt * 4);
   window.__njr.audio.low = low;
+  if (cbKey) coverBg.style.transform = `scale(${1 + low * .06})`;   /* the record breathes with the bass */
   if (gl) {
-    bm[0] += (mx / innerWidth - bm[0]) * (1 - Math.exp(-dt * 2)); bm[1] += (1 - my / innerHeight - bm[1]) * (1 - Math.exp(-dt * 2));
-    gl.uniform2f(bgU.uR, bg.width, bg.height); gl.uniform2f(bgU.uM, bm[0], bm[1]); gl.uniform1f(bgU.uT, time);
-    gl.uniform1f(bgU.uLow, low);
-    /* fly forward as you scroll; plains at the top, mountains over the work, gentle coast at the end */
-    const sy = lenis.scroll || scrollY, mid = sy + innerHeight / 2;
-    let want = .6; for (const [el, r] of relief) { if (mid >= el.offsetTop && mid < el.offsetTop + el.offsetHeight) want = r; }
-    rough += (want - rough) * (1 - Math.exp(-dt * 1.6)); flyS += ((sy / innerHeight) * .55 - flyS) * (1 - Math.exp(-dt * 6));
-    gl.uniform1f(bgU.uS, flyS); gl.uniform1f(bgU.uRough, rough);
-    for (let i = 0; i < 48; i++) fieldBuf[i] = cur.field[i] / 255; gl.uniform3fv(bgU.uF, fieldBuf);
-    gl.uniform3f(bgU.uBg, cur.bg[0] / 255, cur.bg[1] / 255, cur.bg[2] / 255); gl.uniform3f(bgU.uTint, cur.ink[0] / 255, cur.ink[1] / 255, cur.ink[2] / 255);
+    gl.uniform2f(bgU.uR, bg.width, bg.height); gl.uniform1f(bgU.uT, time);
+    gl.uniform3f(bgU.uBg, cur.bg[0] / 255, cur.bg[1] / 255, cur.bg[2] / 255);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 });
@@ -1156,7 +1120,7 @@ document.querySelectorAll('.socials .copy').forEach(b => b.addEventListener('cli
 </script>
 <script type="module">
 /* 梦泡 — an X-ray lens.
-   The page is reality: mint, with drifting contour lines. The bubble trails the cursor and shows what the page is
+   The page is reality: plain theme colour (and the blurred record, when a song is picked). The bubble trails the cursor and shows what the page is
    made of: its real source, a blueprint grid, live outlines and glyph wireframes. With music it glows and scans.
    Intro boots like a machine: the NJR mark is traced, a hairline bar fills, "// 造点还不存在的东西" is typed;
    Enter compiles the mark, the lens is born, and reality renders outward from it. */
