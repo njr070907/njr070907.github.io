@@ -171,7 +171,7 @@ export async function start(root, hooks = {}) {
       const m = shadowy(new THREE.Mesh(geo, mat(cols[i])));
       const b = new CANNON.Body({ mass: 5, material: propMat, shape: new CANNON.Box(new CANNON.Vec3(sz.x / 2, sz.y / 2, sz.z / 2)) });
       b.position.set(x + sz.x / 2, sz.y / 2 + .01, -6); b.sleep(); x += sz.x + .35;
-      link(m, b); letterBodies.push([b, b.position.clone()]);
+      b.sfx = 'letter'; link(m, b); letterBodies.push([b, b.position.clone()]);
     });
   }
   // a pyramid of crates
@@ -180,7 +180,7 @@ export async function start(root, hooks = {}) {
   for (let row = 0; row < 4; row++) for (let i = 0; i < 4 - row; i++) {
     const m = shadowy(new THREE.Mesh(crateGeo, crateMats[(row + i) % 3]));
     const b = new CANNON.Body({ mass: 2.2, material: propMat, shape: new CANNON.Box(new CANNON.Vec3(.45, .45, .45)) });
-    b.position.set(-14 + (i - (3 - row) / 2) * .95, .45 + row * .92, 10); b.sleep(); link(m, b); crates.push([b, b.position.clone()]);
+    b.position.set(-14 + (i - (3 - row) / 2) * .95, .45 + row * .92, 10); b.sfx = 'crate'; b.sleep(); link(m, b); crates.push([b, b.position.clone()]);
   }
   // cones: a slalom beside the strip and a few scattered
   const coneGeo = new THREE.ConeGeometry(.28, .8, 12), coneM = mat(C.coral), coneBand = mat(C.white);
@@ -189,7 +189,7 @@ export async function start(root, hooks = {}) {
     band.position.y = .04; foot.position.y = -.37; g.add(c, band, foot); shadowy(g);
     const b = new CANNON.Body({ mass: .8, material: propMat });
     b.addShape(new CANNON.Cylinder(.08, .28, .8, 8)); b.addShape(new CANNON.Box(new CANNON.Vec3(.3, .03, .3)), new CANNON.Vec3(0, -.37, 0));
-    b.position.set(x, .41, z); b.sleep(); link(g, b);
+    b.position.set(x, .41, z); b.sfx = 'cone'; b.sleep(); link(g, b);
   };
   for (let i = 0; i < 7; i++) cone(-18 + i * 6, -19.5 + (i % 2) * 1.2);
   [[9, 3], [10.2, 4.5], [8, 5.2], [-6, 16], [-7.4, 17]].forEach(([x, z]) => cone(x, z));
@@ -239,7 +239,7 @@ export async function start(root, hooks = {}) {
   const BALL0 = new CANNON.Vec3(PITCH.x - 1, .6, PITCH.z);
   const ball = link(shadowy(new THREE.Mesh(new THREE.SphereGeometry(.45, 24, 16), new THREE.MeshStandardMaterial({ map: ballTex, roughness: .5 }))),
     new CANNON.Body({ mass: .9, material: ballMat, shape: new CANNON.Sphere(.45), linearDamping: .25, angularDamping: .3 }));
-  ball.position.copy(BALL0);
+  ball.position.copy(BALL0); ball.sfx = 'ball';
 
   /* ---------- pads that lead back into the site ---------- */
   const pads = [
@@ -317,7 +317,7 @@ export async function start(root, hooks = {}) {
     bigSize = Math.round(Math.min(560, root.clientWidth * .88, root.clientHeight * .7)); sizeCanvas(bigCv, bigSize);
   };
   layoutMaps();
-  const setMap = open => { mapOpen = open; root.classList.toggle('map-open', open); keys.clear(); if (open) { mapEl.querySelector('.g-eggs').textContent = `彩蛋 ${found.size} / 3`; drawMap(bigCv, bigSize, true); } };
+  const setMap = open => { if (open !== mapOpen) sfx('map'); mapOpen = open; root.classList.toggle('map-open', open); keys.clear(); if (open) { mapEl.querySelector('.g-eggs').textContent = `彩蛋 ${found.size} / 3`; drawMap(bigCv, bigSize, true); } };
   mini.addEventListener('click', () => setMap(true));
   mapEl.addEventListener('click', e => {
     if (e.target !== bigCv) { setMap(false); return; }
@@ -328,7 +328,7 @@ export async function start(root, hooks = {}) {
   });
   function teleport(x, z, yaw) {
     chassis.position.set(x, 1.2, z); chassis.velocity.setZero(); chassis.angularVelocity.setZero();
-    chassis.quaternion.setFromEuler(0, yaw, 0); firstFrame = true;
+    chassis.quaternion.setFromEuler(0, yaw, 0); firstFrame = true; sfx('whoosh');
   }
 
   const VINYL = { x: -40, z: -38 };   // the hidden record (easter egg) — trees keep clear of it
@@ -381,7 +381,7 @@ export async function start(root, hooks = {}) {
   const findEgg = (id, extra = '') => {
     const fresh = !found.has(id);
     if (fresh) { found.add(id); localStorage.setItem('njr-game-eggs', JSON.stringify([...found])); }
-    say(`${fresh ? '发现彩蛋：' : ''}${EGGS[id]}<small>${extra}${extra ? ' · ' : ''}彩蛋 ${found.size} / 3</small>`, 3800);
+    sfx(fresh ? 'egg' : 'chime'); say(`${fresh ? '发现彩蛋：' : ''}${EGGS[id]}<small>${extra}${extra ? ' · ' : ''}彩蛋 ${found.size} / 3</small>`, 3800);
   };
   // confetti: small flat squares thrown up, tumbling down
   const confGeo = new THREE.PlaneGeometry(.16, .1), confs = [];
@@ -404,7 +404,7 @@ export async function start(root, hooks = {}) {
     U.bodyM.color.set(P.body); U.stripeM.color.set(P.stripe); U.wingM.color.set(P.wing); U.stripe.scale.x = P.w; };
   applyPaint(found.has('hat') ? paint : 'base');
   const paintBtn = root.querySelector('.g-paint'); paintBtn.hidden = !found.has('hat');
-  const togglePaint = () => { if (found.has('hat')) { applyPaint(paint === 'barca' ? 'base' : 'barca'); say(paint === 'barca' ? '巴萨涂装' : '原厂涂装', 1000); } else say('还没解锁新涂装<small>提示：去球场</small>', 1600); };
+  const togglePaint = () => { if (found.has('hat')) { sfx('chime'); applyPaint(paint === 'barca' ? 'base' : 'barca'); say(paint === 'barca' ? '巴萨涂装' : '原厂涂装', 1000); } else say('还没解锁新涂装<small>提示：去球场</small>', 1600); };
   paintBtn.addEventListener('click', togglePaint);
 
   /* ---------- HUD ---------- */
@@ -415,7 +415,7 @@ export async function start(root, hooks = {}) {
 
   /* ---------- headlights: off by default, L or the 车灯 button; tail lamps flare when braking ---------- */
   let lightsOn = localStorage.getItem('njr-game-lights') === '1', lampK = lightsOn ? 1 : 0;
-  const setLights = on => { lightsOn = on; localStorage.setItem('njr-game-lights', on ? '1' : '0'); root.querySelector('.g-light').classList.toggle('on', on); say(on ? '开灯' : '关灯', 900); };
+  const setLights = on => { sfx('click'); lightsOn = on; localStorage.setItem('njr-game-lights', on ? '1' : '0'); root.querySelector('.g-light').classList.toggle('on', on); say(on ? '开灯' : '关灯', 900); };
   root.querySelector('.g-light').classList.toggle('on', lightsOn);
 
   /* ---------- input ---------- */
@@ -429,7 +429,8 @@ export async function start(root, hooks = {}) {
     if (mapOpen) { keys.clear(); return; }
     if (down && k === 'l') setLights(!lightsOn);
     if (down && k === 'p') togglePaint();
-    if (down && k === 'r') reset();
+    if (down && k === 'r') { reset(); sfx('pop'); }
+    if (down && k === 'h' && !e.repeat) sfx('horn');
     if (down && k === 'enter' && activePad) activate(activePad);
   };
   addEventListener('keydown', onKey); addEventListener('keyup', onKey);
@@ -450,24 +451,85 @@ export async function start(root, hooks = {}) {
   const hold = (sel, key) => { const el = $(sel); const on = v => e => { e.preventDefault(); touch[key] = v; el.classList.toggle('on', v); };
     el.addEventListener('touchstart', on(true), { passive: false }); el.addEventListener('touchend', on(false)); el.addEventListener('touchcancel', on(false)); };
   hold('.g-brake', 'brake'); hold('.g-boost', 'boost');
-  $('.g-reset').addEventListener('click', () => reset());
+  $('.g-reset').addEventListener('click', () => { reset(); sfx('pop'); });
   $('.g-light').addEventListener('click', () => setLights(!lightsOn));
   prompt.addEventListener('click', () => activePad && activate(activePad));
   let zoom = 1;
   const onWheel = e => { e.preventDefault(); zoom = THREE.MathUtils.clamp(zoom * (1 + e.deltaY * .001), .6, 1.7); };
   canvas.addEventListener('wheel', onWheel, { passive: false });
 
-  /* ---------- engine sound: two detuned oscillators through a lowpass, pitched by speed ---------- */
+  /* ---------- sound: everything is synthesised with Web Audio, no files ----------
+     engine (two detuned oscillators + road noise), a tyre squeal loop, and one-shot effects */
   let audio = null, muted = localStorage.getItem('njr-game-mute') === '1';
   const muteBtn = $('.g-mute');
   const setMute = m => { muted = m; localStorage.setItem('njr-game-mute', m ? '1' : '0'); muteBtn.textContent = m ? '声音：关' : '声音：开'; muteBtn.setAttribute('aria-pressed', !m); if (audio) audio.out.gain.setTargetAtTime(m ? 0 : .5, audio.ctx.currentTime, .05); };
   try {
-    const ctx = new AudioContext(), out = ctx.createGain(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    const ctx = new AudioContext(), out = ctx.createGain(), comp = ctx.createDynamicsCompressor(), lp = ctx.createBiquadFilter(), g = ctx.createGain();
+    comp.threshold.value = -14; comp.ratio.value = 4;
     lp.type = 'lowpass'; lp.frequency.value = 600; g.gain.value = .06; out.gain.value = muted ? 0 : .5;
     const o1 = ctx.createOscillator(), o2 = ctx.createOscillator(); o1.type = 'sawtooth'; o2.type = 'square'; o1.frequency.value = 48; o2.frequency.value = 24.5;
-    o1.connect(lp); o2.connect(lp); lp.connect(g); g.connect(out); out.connect(ctx.destination); o1.start(); o2.start();
-    audio = { ctx, o1, o2, lp, g, out }; ctx.resume();
+    o1.connect(lp); o2.connect(lp); lp.connect(g); g.connect(out); out.connect(comp); comp.connect(ctx.destination); o1.start(); o2.start();
+    const nb = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate), nd = nb.getChannelData(0);
+    for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+    const loopNoise = (type, f, q) => { const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), gg = ctx.createGain();
+      src.buffer = nb; src.loop = true; fl.type = type; fl.frequency.value = f; fl.Q.value = q; gg.gain.value = 0;
+      src.connect(fl); fl.connect(gg); gg.connect(out); src.start(0, Math.random() * 2); return { f: fl, g: gg }; };
+    audio = { ctx, o1, o2, lp, g, out, nb, road: loopNoise('lowpass', 300, .7), skid: loopNoise('bandpass', 1700, 5), last: {} };
+    ctx.resume();
   } catch (e) { audio = null; }
+  // browsers may start the context suspended; wake it on the next key or tap, and pause it while the tab is hidden
+  const wake = () => { if (audio && audio.ctx.state === 'suspended' && !document.hidden) audio.ctx.resume(); };
+  const onVis = () => { if (!audio) return; if (document.hidden) audio.ctx.suspend(); else audio.ctx.resume(); };
+  addEventListener('keydown', wake); root.addEventListener('pointerdown', wake); document.addEventListener('visibilitychange', onVis);
+
+  function sfx(name, k = 1) {
+    if (!audio || muted || audio.ctx.state !== 'running') return;
+    const { ctx, out, nb, last } = audio, t = ctx.currentTime + .005;
+    if (t - (last[name] || 0) < .05) return; last[name] = t;   // the same sound at most every 50 ms
+    const env = (gn, a, peak, d, t0 = t) => { gn.gain.setValueAtTime(.0001, t0); gn.gain.exponentialRampToValueAtTime(Math.max(peak, .0002), t0 + a); gn.gain.exponentialRampToValueAtTime(.0001, t0 + a + d); };
+    const tone = (type, f0, f1, dur, peak, t0 = t, dest = out) => { const o = ctx.createOscillator(), gn = ctx.createGain(); o.type = type;
+      o.frequency.setValueAtTime(f0, t0); if (f1) o.frequency.exponentialRampToValueAtTime(f1, t0 + dur); env(gn, .004, peak, dur, t0);
+      o.connect(gn); gn.connect(dest); o.start(t0); o.stop(t0 + dur + .05); return o; };
+    const noise = (dur, peak, type, f0, f1, q = 1, t0 = t, a = .003) => { const src = ctx.createBufferSource(), fl = ctx.createBiquadFilter(), gn = ctx.createGain();
+      src.buffer = nb; src.loop = true; fl.type = type; fl.Q.value = q; fl.frequency.setValueAtTime(f0, t0); if (f1) fl.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+      env(gn, a, peak, dur, t0); src.connect(fl); fl.connect(gn); gn.connect(out); src.start(t0, Math.random() * 1.5); src.stop(t0 + a + dur + .05); };
+    const r = () => .9 + Math.random() * .2;
+    switch (name) {
+      case 'hit': tone('sine', 120 * r(), 42, .28, .55 * k); noise(.14, .4 * k, 'lowpass', 1100, 180); break;
+      case 'crate': tone('triangle', 250 * r(), 170, .12, .3 * k); noise(.05, .22 * k, 'bandpass', 1300 * r(), 0, 2.5); break;
+      case 'cone': tone('sine', 720 * r(), 430, .08, .16 * k); noise(.03, .12 * k, 'highpass', 2200); break;
+      case 'letter': tone('triangle', 150 * r(), 85, .22, .38 * k); noise(.08, .26 * k, 'lowpass', 800); break;
+      case 'ball': tone('sine', 170 * r(), 70, .16, .5 * k); noise(.025, .3 * k, 'bandpass', 2600, 0, 1); break;
+      case 'pad': tone('sine', 659, 0, .25, .1); tone('sine', 988, 0, .35, .08, t + .07); break;
+      case 'chime': [784, 988, 1175].forEach((f, i) => tone('triangle', f, 0, .4, .1, t + i * .05)); break;
+      case 'egg': [523, 659, 784, 1047, 1319].forEach((f, i) => { tone('triangle', f, 0, .35, .12, t + i * .075); tone('sine', f * 2, 0, .2, .03, t + i * .075); }); break;
+      case 'beep': tone('triangle', 880, 0, .16, .14); break;
+      case 'finish': tone('triangle', 1047, 0, .3, .13); tone('triangle', 1319, 0, .45, .12, t + .12); break;
+      case 'fail': tone('triangle', 330, 220, .35, .12); break;
+      case 'whistle': [[0, .16], [.24, .5]].forEach(([d, dur]) => { const o = tone('sine', 2650, 0, dur, .09, t + d), lfo = ctx.createOscillator(), lg = ctx.createGain();
+        lfo.frequency.value = 28; lg.gain.value = 140; lfo.connect(lg); lg.connect(o.frequency); lfo.start(t + d); lfo.stop(t + d + dur + .05); }); break;
+      case 'cheer': noise(1.9, .16, 'bandpass', 850, 1100, .8, t + .1, .35); noise(1.6, .08, 'bandpass', 2000, 0, 1.5, t + .15, .3); break;
+      case 'whoosh': noise(.45, .22, 'bandpass', 300, 3200, 1.6); break;
+      case 'click': tone('square', 1900, 0, .018, .05); break;
+      case 'pop': tone('sine', 300, 620, .1, .14); break;
+      case 'map': tone('sine', 1250, 0, .05, .06); break;
+      case 'horn': { const fl = ctx.createBiquadFilter(); fl.type = 'lowpass'; fl.frequency.value = 1400; fl.connect(out);
+        [370, 466].forEach(f => { const o = ctx.createOscillator(), gn = ctx.createGain(); o.type = 'square'; o.frequency.value = f;
+          gn.gain.setValueAtTime(.0001, t); gn.gain.exponentialRampToValueAtTime(.07, t + .015); gn.gain.setValueAtTime(.07, t + .3); gn.gain.exponentialRampToValueAtTime(.0001, t + .38);
+          o.connect(gn); gn.connect(fl); o.start(t); o.stop(t + .42); }); break; }
+    }
+  }
+  // impacts: each prop knows its sound; the car only sounds against the static world (props sound for themselves)
+  const lastHit = new WeakMap();
+  const onCollide = e => {
+    const a = e.target, b = e.body, kind = a === chassis ? (b.mass === 0 ? 'hit' : null) : a.sfx;
+    if (!kind) return;
+    const v = Math.abs(e.contact.getImpactVelocityAlongNormal()); if (v < 1.4) return;
+    const now = performance.now(); if (now - (lastHit.get(a) || 0) < 90) return; lastHit.set(a, now);
+    sfx(kind, Math.min(1, (v - 1.2) / 7));
+  };
+  chassis.addEventListener('collide', onCollide);
+  for (const [, b] of dynamic) if (b.sfx) b.addEventListener('collide', onCollide);
   muteBtn.addEventListener('click', () => setMute(!muted)); setMute(muted);
 
   /* ---------- game logic ---------- */
@@ -481,6 +543,7 @@ export async function start(root, hooks = {}) {
   let activePad = null, musicIdx = 0;
   const albumKeys = hooks.albums ? Object.keys(hooks.albums) : [];
   function activate(p) {
+    sfx('chime');
     if (p.id === 'music' && albumKeys.length) {
       const a = hooks.albums[albumKeys[musicIdx++ % albumKeys.length]];
       const c = new THREE.Color(a.bg), lum = c.getHSL({}).l;
@@ -568,20 +631,21 @@ export async function start(root, hooks = {}) {
     if (near !== activePad) {
       activePad = near;
       prompt.classList.toggle('on', !!near);
+      if (near) sfx('pad');
       if (near) prompt.innerHTML = `<b>${near.name}</b><span>${near.hint}</span><kbd>Enter</kbd>`;
     }
 
     // the 100 m strip
     const inLane = Math.abs(chassis.position.z - STRIP.z) < STRIP.w / 2 + .6, cx = chassis.position.x;
-    if (!run && inLane && cx > STRIP.x0 && cx < STRIP.x0 + 1.5 && chassis.velocity.x > 0) { run = { t: 0, back: 0, n: 0 }; timerEl.classList.add('on'); }
+    if (!run && inLane && cx > STRIP.x0 && cx < STRIP.x0 + 1.5 && chassis.velocity.x > 0) { run = { t: 0, back: 0, n: 0 }; timerEl.classList.add('on'); sfx('beep'); }
     if (run) {
       run.t += dt; run.n++; if (speed < -1) run.back++; timerEl.textContent = fmt(run.t);
-      if (!inLane || cx < STRIP.x0 - 2) { run = null; timerEl.classList.remove('on'); say('出了跑道，这次不算'); }
+      if (!inLane || cx < STRIP.x0 - 2) { run = null; timerEl.classList.remove('on'); sfx('fail'); say('出了跑道，这次不算'); }
       else if (cx >= STRIP.x1) {
         const t = run.t, reversed = run.back > run.n * .8; run = null; setTimeout(() => timerEl.classList.remove('on'), 2400);
         if (reversed) { findEgg('back', fmt(t)); confetti(chassis.position, [C.coral, C.gold, C.white, C.klein]); }
         else {
-          const pb = !best || t < best; if (pb) { best = t; localStorage.setItem('njr-game-best', t); }
+          const pb = !best || t < best; sfx(pb ? 'egg' : 'finish'); if (pb) { best = t; localStorage.setItem('njr-game-best', t); }
           say(`${fmt(t)}${pb ? ' · 新纪录' : ''}<small>NJR 本人跑 100 米：11"78</small>`, 3600);
         }
       }
@@ -591,7 +655,7 @@ export async function start(root, hooks = {}) {
     goalCool -= dt;
     const bp = ball.position;
     if (goalCool <= 0 && bp.x > GOAL.x + .15 && bp.x < GOAL.x + GOAL.d && Math.abs(bp.z - GOAL.z) < GOAL.w / 2 && bp.y < GOAL.h) {
-      goals++; goalCool = 3;
+      goals++; goalCool = 3; sfx('whistle'); sfx('cheer');
       if (goals === 3) { findEgg('hat', '解锁巴萨涂装，按 P 切换'); applyPaint('barca'); paintBtn.hidden = false; confetti(new THREE.Vector3(GOAL.x, 0, GOAL.z), [0xa50044, 0x004d98, 0xedbb00]); }
       else say(`进球！<small>第 ${goals} 个${goals < 3 ? '' : ''}</small>`);
       for (let i = 0; i < 24; i++) puff(new THREE.Vector3(GOAL.x + .4, .5 + Math.random(), GOAL.z + (Math.random() - .5) * GOAL.w), 1.4);
@@ -621,6 +685,9 @@ export async function start(root, hooks = {}) {
       audio.o2.frequency.setTargetAtTime(24.5 + rpm * 55, t, .08);
       audio.lp.frequency.setTargetAtTime(380 + rpm * 1400 + (kUp ? 300 : 0), t, .1);
       audio.g.gain.setTargetAtTime(.035 + rpm * .05 + (kUp ? .02 : 0), t, .1);
+      audio.road.g.gain.setTargetAtTime(onGround ? rpm * .07 : 0, t, .15); audio.road.f.frequency.setTargetAtTime(180 + rpm * 900, t, .15);
+      const sq = onGround && sliding && absV > 3; audio.skid.g.gain.setTargetAtTime(sq ? Math.min(.16, .04 + absV * .006) : 0, t, sq ? .04 : .09);
+      audio.skid.f.frequency.setTargetAtTime(1400 + absV * 25, t, .1);
     }
 
     // camera: fixed angle, follows with lag and leads a little in the direction of travel
@@ -653,6 +720,7 @@ export async function start(root, hooks = {}) {
     cancelAnimationFrame(raf);
     removeEventListener('keydown', onKey); removeEventListener('keyup', onKey); removeEventListener('resize', resize);
     canvas.removeEventListener('wheel', onWheel);
+    removeEventListener('keydown', wake); document.removeEventListener('visibilitychange', onVis);
     if (audio) audio.ctx.close();
     scene.traverse(o => { if (o.geometry) o.geometry.dispose(); const m = o.material; if (m) (Array.isArray(m) ? m : [m]).forEach(x => { x.map && x.map.dispose(); x.dispose(); }); });
     renderer.dispose(); mini.remove(); mapEl.remove(); root.classList.remove('map-open');
