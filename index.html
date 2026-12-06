@@ -485,7 +485,7 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
     <div>
       <span class="label">小游戏</span>
       <h2 class="display"><span class="roll">Playground</span></h2>
-      <p>开着一辆小车在这个网站里乱逛：撞倒 NJR，跑一趟 100 米和本人比，往球门里推球，或者开上牌子回到主页。</p>
+      <p>开着一辆小车在一座海岛上乱逛：撞倒 NJR，跑一趟 100 米和本人比，飞坡、漂移、往球门里推球。开到建筑门口，作品、歌单和联系方式会用全息投影升起来。</p>
     </div>
     <button class="circle" id="driveBtn" data-mag data-cursor="link"><span class="t"><span class="roll">上车</span></span></button>
   </section>
@@ -519,7 +519,7 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
   <div class="g-timer" aria-live="polite"></div>
   <div class="g-toast" aria-live="polite"></div>
   <button class="g-prompt"></button>
-  <div class="g-help">WASD / 方向键 开车 · 空格 漂移 · Shift 加速 · H 喇叭 · L 车灯 · P 涂装 · R 复位 · M 地图 · 滚轮 缩放 · Esc 下车</div>
+  <div class="g-help">WASD / 方向键 开车 · 空格 漂移 · Shift 加速 · H 喇叭 · L 车灯 · P 涂装 · R 复位 · M 地图 · Enter 投影翻页 · 滚轮 缩放 · Esc 下车</div>
   <div class="g-touch"><div class="g-stick"><div class="g-knob"></div></div><div class="g-btns"><div class="g-small"><button class="g-paint" hidden>涂装</button><button class="g-horn">喇叭</button><button class="g-light">车灯</button><button class="g-reset">复位</button></div><button class="g-brake">漂移</button><button class="g-boost">加速</button></div></div>
   <div class="g-load">正在把车开出来…</div>
 </div>
@@ -763,10 +763,26 @@ async function openGame() {
   lenis.stop(); document.documentElement.classList.add('case-open', 'game-open'); window.__njr.caseOpen = window.__njr.gameOpen = true;
   try {
     const m = await import('./play.js');
-    stopGame = await m.start(gameEl, { albums, onExit: closeGame });
+    stopGame = await m.start(gameEl, { albums, projects, playlist, contact: gameContact(), about: gameAbout(), onExit: closeGame });
     gameEl.classList.remove('loading'); gameEl.querySelector('canvas').focus?.();
   } catch (e) { console.error(e); gameEl.querySelector('.g-load').textContent = '没加载出来，检查一下网络再试'; setTimeout(() => closeGame(), 2200); }
   gameBusy = false;
+}
+/* what the holograms in the game show: read from this page, so the two never disagree */
+function gameContact() {
+  const c = $('contact'), rows = [...c.querySelectorAll('a.mail, a.mail2')].map(a => ['邮箱', a.textContent.trim()]);
+  const site = { 'github.com': 'GitHub', 'x.com': 'X', 'www.instagram.com': 'Instagram' };   /* names from the address: the rolling link text holds each letter twice */
+  c.querySelectorAll('a[target="_blank"]').forEach(a => { const u = new URL(a.href); rows.push([site[u.hostname] || u.hostname, u.pathname.split('/').filter(Boolean).pop() || '']); });
+  c.querySelectorAll('.copy[data-copy]').forEach(b => rows.push([b.title.replace(/^复制|号$/g, ''), b.dataset.copy]));
+  return rows;
+}
+function gameAbout() {
+  const fav = [...document.querySelectorAll('.fav > div')].map(d => `${d.querySelector('dt').textContent}：${d.querySelector('dd').firstChild.textContent.trim() || d.querySelector('dd').textContent.trim()}`);
+  return [
+    { t: '关于 NJR', sub: '爱听 Jay 的 NJR · 造梦者', lines: $('statement').textContent.trim().split('\n').map(l => l.trim()) },
+    { t: '跑道与球场', sub: '运动', lines: ['100 米最好成绩 11"78', `踢${document.querySelector('.ball .pos').textContent}：${document.querySelector('.ball .sub').textContent}`, ...fav] },
+    { t: '在听', sub: '单曲循环', lines: playlist.slice(0, 6).map(g => `${g.a}：${g.songs.slice(0, 3).map(s => s[0]).join(' · ')}`) }
+  ];
 }
 function closeGame(to) {
   if (stopGame) { stopGame(); stopGame = null; }
