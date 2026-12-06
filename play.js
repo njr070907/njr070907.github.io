@@ -160,7 +160,7 @@ export async function start(root, hooks = {}) {
 
   /* ---------- props ---------- */
   // NJR letters, standing near the spawn, waiting to be knocked over
-  const font = await new FontLoader().loadAsync('https://cdn.jsdelivr.net/npm/three@0.170.0/examples/fonts/helvetiker_bold.typeface.json').catch(() => null);
+  const font = await new FontLoader().loadAsync('./vendor/helvetiker_bold.typeface.json').catch(() => null);
   const letterBodies = [];
   if (font) {
     const cols = [C.klein, C.coral, C.klein]; let x = -3.3;
