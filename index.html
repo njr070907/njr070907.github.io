@@ -53,6 +53,7 @@ main,nav,footer{position:relative;z-index:1}
 .coverbg i{position:absolute;inset:-30%;background:center/cover no-repeat;filter:blur(70px) saturate(1.35);opacity:0;transition:opacity 1.6s var(--ease);animation:cbDrift 36s ease-in-out infinite alternate}
 .coverbg i.on{opacity:1}
 .coverbg::after{content:"";position:absolute;inset:0;background:var(--bg);opacity:.5}
+@media (pointer:coarse){.coverbg i{inset:-12%;filter:blur(32px) saturate(1.3);animation:none}}
 @keyframes cbDrift{from{transform:scale(1) rotate(0deg)}to{transform:scale(1.15) rotate(10deg)}}
 @media (prefers-reduced-motion:reduce){.coverbg i{animation:none}}
 .loader .lnote{display:flex;align-items:center;gap:18px}
@@ -965,7 +966,8 @@ gl_FragColor=vec4(col,1.);}`));
 }
 /* quality governor: if frames run slow for a couple of seconds, render the backgrounds at a lower resolution.
    It only steps down within a visit; touch devices start one step lower. */
-const Q = { level: matchMedia('(pointer: coarse)').matches ? 1 : 0, bgPr: [1.5, 1, .75, .6], acc: 0, sq: 0, n: 0, t: 0 };
+const COARSE = matchMedia('(pointer: coarse)').matches;
+const Q = { coarse: COARSE, level: COARSE ? 1 : 0, bgPr: [1.5, 1, .75, .6], acc: 0, sq: 0, n: 0, t: 0 };
 window.__njr.quality = Q.level;
 function governor(dms) {
   if (dms > 100 || document.hidden || performance.now() < 6000) return;   // skip tab switches and the loading seconds
@@ -975,7 +977,7 @@ function governor(dms) {
   if ((avg > 24 && sd > 4) || avg > 45) if (Q.level < 3) { Q.level++; window.__njr.quality = Q.level; sizeBg(); dispatchEvent(new CustomEvent('njr:quality', { detail: Q.level })); }
 }
 function sizeBg() { const pr = Math.min(devicePixelRatio || 1, Q.bgPr[Q.level]); bg.width = innerWidth * pr; bg.height = innerHeight * pr; if (gl) gl.viewport(0, 0, bg.width, bg.height); }
-sizeBg(); addEventListener('resize', sizeBg);
+sizeBg(); let bgRT = 0; addEventListener('resize', () => { if (!COARSE) return sizeBg(); clearTimeout(bgRT); bgRT = setTimeout(sizeBg, 250); });
 
 /* ---------- music ---------- */
 const audio = new Audio(); let actx = null, an = null, fq = null, list = [], idx = 0, low = 0, lowAvg = 0, lastKick = 0;
@@ -1032,7 +1034,7 @@ gsap.ticker.add((time, dms) => {
     lowAvg += (low - lowAvg) * (1 - Math.exp(-dt * 2));
   } else low *= Math.exp(-dt * 4);
   window.__njr.audio.low = low;
-  if (cbKey) coverBg.style.transform = `scale(${1 + low * .06})`;   /* the record breathes with the bass */
+  if (cbKey && !Q.coarse) coverBg.style.transform = `scale(${1 + low * .06})`;   /* the record breathes with the bass */
   if (gl) {
     gl.uniform2f(bgU.uR, bg.width, bg.height); gl.uniform1f(bgU.uT, time);
     gl.uniform3f(bgU.uBg, cur.bg[0] / 255, cur.bg[1] / 255, cur.bg[2] / 255);
@@ -1079,7 +1081,7 @@ setTimeout(() => {
   gsap.to(c, { v: 100, duration: reduce ? .2 : 1.2, ease: 'power3.inOut', onUpdate: () => $('count').textContent = Math.round(c.v), onComplete: reveal });
 }, 5000);
 setTimeout(reveal, 15000);
-$('replay').addEventListener('click', () => { try { sessionStorage.removeItem('njr-intro'); } catch (e) {} location.reload(); });
+$('replay').addEventListener('click', () => { try { localStorage.removeItem('njr-intro'); } catch (e) {} location.reload(); });
 // visitor counts from busuanzi (no account, reachable in mainland China); counted only on the real site,
 // and shown only to whoever adds #stats to the address
 (() => {
@@ -1130,7 +1132,7 @@ const canvas = document.getElementById('three');
 const NJR = window.__njr || { theme: null, audio: { low: 0, kick: 0 } };
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const finePointer = matchMedia('(pointer: fine)').matches;
-let played = false; try { played = sessionStorage.getItem('njr-intro') === '1'; } catch (e) {}
+let played = false; try { played = Date.now() - (+localStorage.getItem('njr-intro') || 0) < 180000; } catch (e) {}
 const loaderEl = document.getElementById('loader');
 if (NJR.revealed || (loaderEl && getComputedStyle(loaderEl).visibility === 'hidden')) played = true;   // the fallback already revealed the page
 
@@ -1256,6 +1258,7 @@ function start() {
   chars.forEach(ch => { const p = document.createElement('i'); p.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline'; ch.appendChild(p); ch._probe = p; });
   const TARGETS = { hero: ['nav a', '#pre', '#heroName', '.hero .row > span', '.player'] };
   const tagOf = el => el.tagName.toLowerCase() + (el.id ? '#' + el.id : el.classList[0] ? '.' + el.classList[0] : '');
+  const csCache = new WeakMap(), fine = matchMedia('(pointer: fine)').matches;
   function drawXray(intro) {
     const s = dream.width / W;
     dctx.setTransform(1, 0, 0, 1, 0, 0); dctx.drawImage(base, 0, 0); dctx.setTransform(s, 0, 0, s, 0, 0);
@@ -1270,8 +1273,9 @@ function start() {
       const tag = `${tagOf(el)}  ${Math.round(r.width)}×${Math.round(r.height)}`, tw = dctx.measureText(tag).width + 8;
       dctx.fillStyle = CORAL + '.92)'; dctx.fillRect(r.left, r.top - 14, tw, 13); dctx.fillStyle = '#0a2a8f'; dctx.fillText(tag, r.left + 4, r.top - 2);
       if (el !== nameEl && el.childElementCount < 4) {           // the text itself, as a wireframe
-        const cs = getComputedStyle(el), txt = el.innerText.replace(/\s+/g, ' ').trim();
-        dctx.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`; dctx.textBaseline = 'middle';
+        let cs = csCache.get(el); if (!cs) { const c = getComputedStyle(el); cs = { font: `${c.fontWeight} ${c.fontSize} ${c.fontFamily}`, paddingLeft: c.paddingLeft }; csCache.set(el, cs); }
+        const txt = el.textContent.replace(/\s+/g, ' ').trim();
+        dctx.font = cs.font; dctx.textBaseline = 'middle';
         dctx.strokeStyle = LINE + '.9)'; dctx.lineWidth = .8; dctx.strokeText(txt, r.left + parseFloat(cs.paddingLeft || 0), r.top + r.height / 2, r.width + 40); dctx.lineWidth = 1;
       }
     });
@@ -1306,7 +1310,7 @@ function start() {
     uRefr: { value: new THREE.Vector2() }, uLens: { value: 1 }, uGlow: { value: .05 }, uMusic: { value: 0 }, uLow: { value: 0 }, uScan: { value: -9 }, uRadY: { value: .2 },
     uInk: { value: new THREE.Vector3(0, .184, .655) }, uAc: { value: new THREE.Vector3(1, .42, .42) }
   };
-  const bubble = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 36), new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG }));
+  const bubble = new THREE.Mesh(new THREE.IcosahedronGeometry(1, fine ? 36 : 18), new THREE.ShaderMaterial({ uniforms: U, vertexShader: VERT, fragmentShader: FRAG }));
   bubble.renderOrder = 2; scene.add(bubble);
 
   const FU = { uDream: { value: dreamTex }, uRes: { value: new THREE.Vector2(1, 1) }, uC: { value: new THREE.Vector2() }, uTime: { value: 0 }, uRev: { value: -1 } };
@@ -1317,16 +1321,16 @@ function start() {
 
   let W = 1, H = 1;
   function resize() {
-    W = innerWidth; H = innerHeight; const dpr = Math.min(devicePixelRatio || 1, [2, 1.5, 1, 1][NJR.quality || 0]);
+    W = innerWidth; H = innerHeight; const dpr = Math.min(devicePixelRatio || 1, (fine ? [2, 1.5, 1, 1] : [1.5, 1.25, 1, 1])[NJR.quality || 0]);
     renderer.setPixelRatio(dpr); renderer.setSize(W, H, false);
     camera.left = -W / 2; camera.right = W / 2; camera.top = H / 2; camera.bottom = -H / 2; camera.updateProjectionMatrix();
     const v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); U.uRes.value.copy(v); FU.uRes.value.copy(v);
     fog.scale.set(W, H, 1);
-    const ps = Math.min(dpr, 1.25), dw = Math.round(W * ps), dh = Math.round(H * ps);
+    const ps = Math.min(dpr, fine ? 1.25 : 1), dw = Math.round(W * ps), dh = Math.round(H * ps);
     if (dw !== dream.width || dh !== dream.height) { dream.width = dw; dream.height = dh; dreamTex.dispose(); }   // GPU textures keep their first size: drop it so it is re-created at the new one
     paintBase();
   }
-  resize(); addEventListener('resize', resize); addEventListener('njr:quality', resize);
+  resize(); let rzT = 0; addEventListener('resize', () => { if (!fine) return resize(); clearTimeout(rzT); rzT = setTimeout(resize, 250); }); addEventListener('njr:quality', resize);
   if (document.fonts) document.fonts.ready.then(paintBase);
 
   /* ---------- input ---------- */
@@ -1352,7 +1356,7 @@ function start() {
   let mode = (played || reduce) ? 'hero' : 'intro', t = 0, fired = false;
   function done() {
     if (fired) return; fired = true;
-    try { sessionStorage.setItem('njr-intro', '1'); } catch (e) {}
+    try { localStorage.setItem('njr-intro', String(Date.now())); } catch (e) {}
     window.dispatchEvent(new Event('njr:intro-done'));
     setTimeout(() => { canvas.style.zIndex = 5; }, 900);
   }
@@ -1468,7 +1472,7 @@ function start() {
     return true;
   }
 
-  let scan = -9;
+  let scan = -9, xrT = 9, xrY = -1;
   window.dispatchEvent(new Event('njr:ready'));
   const clock = new THREE.Clock();
   (function loop() {
@@ -1491,7 +1495,8 @@ function start() {
     U.uMusic.value += ((lowNow > .03 ? 1 : 0) - U.uMusic.value) * (1 - Math.exp(-dt * 1.5));
     U.uLow.value = lowNow; U.uRadY.value = Math.max(rad, 1) / H;
     scan = scan > -1.3 ? scan - dt * 3.2 : -9; U.uScan.value = scan;
-    if (mode !== 'intro') drawXray(false);
+    xrT += dt;
+    if (mode !== 'intro' && (scrollY !== xrY || xrT > (fine ? 1 / 30 : 1 / 12))) { xrY = scrollY; xrT = 0; drawXray(false); }
     const th = NJR.theme;
     if (th) { U.uInk.value.set(th.ink[0] / 255, th.ink[1] / 255, th.ink[2] / 255); U.uAc.value.set(th.ac[0] / 255, th.ac[1] / 255, th.ac[2] / 255); }
     renderer.render(scene, camera);
