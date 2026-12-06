@@ -13,7 +13,10 @@ export async function start(root, hooks = {}) {
   /* ---------- renderer, scene, camera ---------- */
   const canvas = root.querySelector('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  // quality ladder: pixel ratio steps down when frames are slow; the last step also drops shadows
+  const PR = [Math.min(devicePixelRatio, 2), Math.min(devicePixelRatio, 1.5), 1, .8];
+  let qLevel = matchMedia('(pointer: coarse)').matches ? 1 : 0, qAcc = 0, qSq = 0, qN = 0, qT = 0, qStart = performance.now();
+  renderer.setPixelRatio(PR[qLevel]);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;   // keep the site's flat, saturated palette
@@ -95,15 +98,16 @@ export async function start(root, hooks = {}) {
   {
     // front = +z. The cabin sits back, the hood is long, the nose has a grille, bumper and bright lamps throwing
     // two beams on the ground; the tail has a wing and red lamps. The car reads its direction at a glance.
-    const body = new THREE.Mesh(new THREE.BoxGeometry(1.25, .42, 2.3), mat(C.klein));
+    const bodyM = mat(C.klein), stripeM = mat(C.red);
+    const body = new THREE.Mesh(new THREE.BoxGeometry(1.25, .42, 2.3), bodyM);
     body.position.y = .12; car.add(body);
-    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.15, .08, .9), mat(C.klein)); hood.position.set(0, .35, .62); hood.rotation.x = .1; car.add(hood);
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(1.15, .08, .9), bodyM); hood.position.set(0, .35, .62); hood.rotation.x = .1; car.add(hood);
     const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.05, .42, 1), mat(C.white));
     cabin.position.set(0, .54, -.32); car.add(cabin);
     const glass = mat(0x1d2b44, { roughness: .25 });
     const ws = new THREE.Mesh(new THREE.BoxGeometry(.95, .34, .05), glass); ws.position.set(0, .56, .19); ws.rotation.x = -.35; car.add(ws);
     const rs = new THREE.Mesh(new THREE.BoxGeometry(.9, .26, .04), glass); rs.position.set(0, .58, -.83); car.add(rs);
-    const stripe = new THREE.Mesh(new THREE.BoxGeometry(.32, .44, 2.32), mat(C.red)); stripe.position.y = .121; car.add(stripe);
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(.32, .44, 2.32), stripeM); stripe.position.y = .121; car.add(stripe);
     const num = label('11', { size: 120, color: '#ffd27a', font: '"Permanent Marker", sans-serif', w: 256, h: 160 });
     num.scale.setScalar(.32); num.rotation.x = -Math.PI / 2; num.position.set(0, .762, -.32); car.add(num);
     const dark = mat(0x1b1f27);
@@ -115,6 +119,7 @@ export async function start(root, hooks = {}) {
     [-.44, .44].forEach(x => { const l = new THREE.Mesh(new THREE.BoxGeometry(.3, .1, .05), tailM); l.position.set(x, .24, -1.16); car.add(l); });
     const rbump = new THREE.Mesh(new THREE.BoxGeometry(1.3, .12, .12), dark); rbump.position.set(0, -.02, -1.16); car.add(rbump);
     const wingM = mat(C.coral);
+    car.userData.paint = { bodyM, stripeM, wingM, stripe };
     const wing = new THREE.Mesh(new THREE.BoxGeometry(1.3, .06, .34), wingM); wing.position.set(0, .66, -1.0); wing.rotation.x = -.12; car.add(wing);
     [-.42, .42].forEach(x => { const p = new THREE.Mesh(new THREE.BoxGeometry(.06, .3, .1), wingM); p.position.set(x, .48, -1.0); car.add(p); });
     // headlight beams painted on the ground in front of the car
@@ -132,11 +137,11 @@ export async function start(root, hooks = {}) {
   const chassis = new CANNON.Body({ mass: 150, material: propMat });
   chassis.addShape(new CANNON.Box(new CANNON.Vec3(.62, .22, 1.15)), new CANNON.Vec3(0, .12, 0));
   chassis.addShape(new CANNON.Box(new CANNON.Vec3(.52, .21, .5)), new CANNON.Vec3(0, .54, -.32));
-  chassis.angularDamping = .4; chassis.allowSleep = false;
+  chassis.angularDamping = .55; chassis.allowSleep = false;
   const SPAWN = new CANNON.Vec3(0, 1.4, 4);
   chassis.position.copy(SPAWN);
   const vehicle = new CANNON.RaycastVehicle({ chassisBody: chassis, indexRightAxis: 0, indexUpAxis: 1, indexForwardAxis: 2 });
-  const GRIP = 3.2, wheelR = .34;
+  const GRIP = 4.6, wheelR = .34;   // tuned up from 3.2: felt a little slippery
   const wheelOpts = {
     radius: wheelR, directionLocal: new CANNON.Vec3(0, -1, 0), axleLocal: new CANNON.Vec3(-1, 0, 0),
     suspensionStiffness: 38, suspensionRestLength: .32, maxSuspensionTravel: .32, dampingRelaxation: 2.4, dampingCompression: 4.2,
@@ -271,7 +276,7 @@ export async function start(root, hooks = {}) {
   })();
   const mini = document.createElement('canvas'); mini.className = 'g-mini'; mini.title = '地图（M）'; mini.setAttribute('role', 'button'); mini.setAttribute('aria-label', '打开地图');
   const mapEl = document.createElement('div'); mapEl.className = 'g-map';
-  mapEl.innerHTML = '<div class="g-map-in"><span class="g-map-t">地图</span><canvas></canvas><p>点一下点位，直接开过去<span class="g-map-k"> · M / Esc 关闭</span></p></div>';
+  mapEl.innerHTML = '<div class="g-map-in"><span class="g-map-t">地图 <small class="g-eggs"></small></span><canvas></canvas><p>点一下点位，直接开过去<span class="g-map-k"> · M / Esc 关闭</span></p></div>';
   root.append(mini, mapEl);
   const bigCv = mapEl.querySelector('canvas');
   let mapOpen = false, bigSize = 0, bigHits = [];
@@ -312,7 +317,7 @@ export async function start(root, hooks = {}) {
     bigSize = Math.round(Math.min(560, root.clientWidth * .88, root.clientHeight * .7)); sizeCanvas(bigCv, bigSize);
   };
   layoutMaps();
-  const setMap = open => { mapOpen = open; root.classList.toggle('map-open', open); keys.clear(); if (open) drawMap(bigCv, bigSize, true); };
+  const setMap = open => { mapOpen = open; root.classList.toggle('map-open', open); keys.clear(); if (open) { mapEl.querySelector('.g-eggs').textContent = `彩蛋 ${found.size} / 3`; drawMap(bigCv, bigSize, true); } };
   mini.addEventListener('click', () => setMap(true));
   mapEl.addEventListener('click', e => {
     if (e.target !== bigCv) { setMap(false); return; }
@@ -326,10 +331,11 @@ export async function start(root, hooks = {}) {
     chassis.quaternion.setFromEuler(0, yaw, 0); firstFrame = true;
   }
 
+  const VINYL = { x: -40, z: -38 };   // the hidden record (easter egg) — trees keep clear of it
   /* ---------- a few trees and rocks, for scale ---------- */
   const treeM = [mat(0x6fbf98), mat(0x4fa37f)], trunkM = mat(0x8a6a4f), rockM = mat(0xc7d6cf);
   const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
-  const clearOf = (x, z) => Math.max(Math.abs(x), Math.abs(z)) > 27 && !(Math.abs(z - STRIP.z) < 6 && Math.abs(x) < 28) && !(Math.abs(x - PITCH.x) < 11 && Math.abs(z - PITCH.z) < 9)
+  const clearOf = (x, z) => Math.max(Math.abs(x), Math.abs(z)) > 27 && Math.hypot(x - VINYL.x, z - VINYL.z) > 5 && !(Math.abs(z - STRIP.z) < 6 && Math.abs(x) < 28) && !(Math.abs(x - PITCH.x) < 11 && Math.abs(z - PITCH.z) < 9)
     && pads.every(p => Math.hypot(x - p.x, z - p.z) > 5) && !(Math.abs(x + 14) < 4 && Math.abs(z - 10) < 4);
   for (let n = 0; n < 140; n++) {
     const x = (rnd() * 2 - 1) * (HALF - 3), z = (rnd() * 2 - 1) * (HALF - 3);
@@ -361,6 +367,46 @@ export async function start(root, hooks = {}) {
   const skidAt = (p, yaw) => { const m = new THREE.Matrix4().compose(new THREE.Vector3(p.x, .022, p.z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw), new THREE.Vector3(1, 1, 1));
     skids.setMatrixAt(skidI, m); skidI = (skidI + 1) % SKID; skids.count = Math.min(skids.count + 1, SKID); skids.instanceMatrix.needsUpdate = true; };
 
+  /* ---------- easter eggs: a hidden record, a hat-trick, a 100 m run in reverse ---------- */
+  const vinyl = new THREE.Group();
+  {
+    const disc = new THREE.Mesh(new THREE.CylinderGeometry(.95, .95, .05, 40), mat(0x15171c, { flatShading: false, roughness: .35 }));
+    const groove = new THREE.Mesh(new THREE.TorusGeometry(.62, .012, 4, 48), mat(0x2b2f38)); groove.rotation.x = Math.PI / 2; groove.position.y = .03;
+    const groove2 = groove.clone(); groove2.scale.setScalar(.78);
+    const lbl = new THREE.Mesh(new THREE.CylinderGeometry(.32, .32, .06, 32), mat(C.coral, { flatShading: false }));
+    vinyl.add(disc, groove, groove2, lbl); vinyl.position.set(VINYL.x, .12, VINYL.z); vinyl.rotation.z = .12; shadowy(vinyl); scene.add(vinyl);
+  }
+  const EGGS = { vinyl: '藏起来的唱片', hat: '帽子戏法', back: '倒着跑完 100 米' };
+  const found = new Set((() => { try { return JSON.parse(localStorage.getItem('njr-game-eggs') || '[]'); } catch (e) { return []; } })());
+  const findEgg = (id, extra = '') => {
+    const fresh = !found.has(id);
+    if (fresh) { found.add(id); localStorage.setItem('njr-game-eggs', JSON.stringify([...found])); }
+    say(`${fresh ? '发现彩蛋：' : ''}${EGGS[id]}<small>${extra}${extra ? ' · ' : ''}彩蛋 ${found.size} / 3</small>`, 3800);
+  };
+  // confetti: small flat squares thrown up, tumbling down
+  const confGeo = new THREE.PlaneGeometry(.16, .1), confs = [];
+  const confetti = (p, cols, n = 70) => {
+    for (let i = 0; i < n; i++) {
+      let o = confs.find(q => q.life <= 0);
+      if (!o) { if (confs.length > 220) break; o = { m: new THREE.Mesh(confGeo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide })), life: 0 }; scene.add(o.m); confs.push(o); }
+      o.m.material.color.set(cols[i % cols.length]); o.m.position.set(p.x, p.y + .6, p.z); o.m.visible = true;
+      const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 4;
+      o.v = new THREE.Vector3(Math.cos(a) * sp, 6 + Math.random() * 5, Math.sin(a) * sp);
+      o.w = new THREE.Vector3(Math.random() * 9, Math.random() * 9, Math.random() * 9); o.life = 2.2 + Math.random();
+    }
+  };
+  const jayKeys = ['a0', 'a1', 'a2', 'a3', 'a4', 'a5', 'a6'].filter(k => hooks.albums && hooks.albums[k]);
+  let vinylCool = 0;
+  // paints: the default, and Barça colours unlocked by a hat-trick
+  const PAINTS = { base: { body: C.klein, stripe: C.red, wing: C.coral, w: 1 }, barca: { body: 0xa50044, stripe: 0x004d98, wing: 0xedbb00, w: 2.6 } };
+  let paint = localStorage.getItem('njr-game-paint') || 'base';
+  const applyPaint = k => { const P = PAINTS[k] || PAINTS.base, U = car.userData.paint; paint = k; localStorage.setItem('njr-game-paint', k);
+    U.bodyM.color.set(P.body); U.stripeM.color.set(P.stripe); U.wingM.color.set(P.wing); U.stripe.scale.x = P.w; };
+  applyPaint(found.has('hat') ? paint : 'base');
+  const paintBtn = root.querySelector('.g-paint'); paintBtn.hidden = !found.has('hat');
+  const togglePaint = () => { if (found.has('hat')) { applyPaint(paint === 'barca' ? 'base' : 'barca'); say(paint === 'barca' ? '巴萨涂装' : '原厂涂装', 1000); } else say('还没解锁新涂装<small>提示：去球场</small>', 1600); };
+  paintBtn.addEventListener('click', togglePaint);
+
   /* ---------- HUD ---------- */
   const $ = s => root.querySelector(s);
   const toast = $('.g-toast'), prompt = $('.g-prompt'), timerEl = $('.g-timer');
@@ -382,6 +428,7 @@ export async function start(root, hooks = {}) {
     if (down && k === 'escape' && mapOpen) { setMap(false); return; }
     if (mapOpen) { keys.clear(); return; }
     if (down && k === 'l') setLights(!lightsOn);
+    if (down && k === 'p') togglePaint();
     if (down && k === 'r') reset();
     if (down && k === 'enter' && activePad) activate(activePad);
   };
@@ -459,7 +506,12 @@ export async function start(root, hooks = {}) {
   let steer = 0, last = performance.now(), flipT = 0, raf = 0, firstFrame = true, puffAcc = 0, skidAcc = 0;
   const loop = now => {
     raf = requestAnimationFrame(loop);
-    const dt = Math.min((now - last) / 1000, 1 / 20); last = now;
+    const rawMs = now - last, dt = Math.min(rawMs / 1000, 1 / 20); last = now;
+    if (rawMs < 100 && !document.hidden && now - qStart > 3000) {   // the governor
+      qAcc += rawMs; qSq += rawMs * rawMs; qN++; qT += rawMs;
+      if (qT > 2000) { const avg = qAcc / qN, sd = Math.sqrt(Math.max(0, qSq / qN - avg * avg)); qAcc = qSq = qN = qT = 0;
+        if (((avg > 24 && sd > 4) || avg > 45) && qLevel < PR.length - 1) { qLevel++; renderer.setPixelRatio(PR[qLevel]); resize(); if (qLevel === PR.length - 1) sun.castShadow = false; } }
+    }
 
     // controls → forces
     const kUp = keys.has('w') || keys.has('arrowup') || touch.y < -.25, kDown = keys.has('s') || keys.has('arrowdown') || touch.y > .35;
@@ -469,17 +521,17 @@ export async function start(root, hooks = {}) {
     const speed = chassis.velocity.dot(fwdV);   // signed, forward > 0
     const absV = Math.abs(speed);
     const steerIn = touch.x ? -touch.x : (kL ? 1 : 0) - (kR ? 1 : 0);
-    const maxSteer = THREE.MathUtils.lerp(.62, .26, Math.min(absV / 22, 1));
+    const maxSteer = THREE.MathUtils.lerp(.62, .22, Math.min(absV / 20, 1));
     steer += (steerIn * maxSteer - steer) * (1 - Math.exp(-dt * 10));
     vehicle.setSteeringValue(steer, 0); vehicle.setSteeringValue(steer, 1);
     const topV = boost ? 24 : 15;
     let force = 0;
     if (kUp) force = absV < topV || speed < 0 ? (boost ? 1150 : 760) : 0;
-    else if (kDown) force = speed > 1 ? 0 : -520;
+    else if (kDown) force = speed > 1 ? 0 : (speed > -9 ? -520 : 0);   // reverse is capped at a crawl-ish 9
     const braking = kDown && speed > 1;
     for (let i = 0; i < 4; i++) { vehicle.applyEngineForce(-(i >= 2 ? force : force * .35), i); /* positive force pushes towards local -z */ vehicle.setBrake(braking ? 9 : (!kUp && !kDown ? .9 : 0), i); }
     if (hand) { vehicle.setBrake(5, 2); vehicle.setBrake(5, 3); }
-    vehicle.wheelInfos[2].frictionSlip = vehicle.wheelInfos[3].frictionSlip = hand ? .55 : GRIP;
+    vehicle.wheelInfos[2].frictionSlip = vehicle.wheelInfos[3].frictionSlip = hand ? .95 : GRIP;
 
     world.step(1 / 60, dt, 4);
 
@@ -521,14 +573,17 @@ export async function start(root, hooks = {}) {
 
     // the 100 m strip
     const inLane = Math.abs(chassis.position.z - STRIP.z) < STRIP.w / 2 + .6, cx = chassis.position.x;
-    if (!run && inLane && cx > STRIP.x0 && cx < STRIP.x0 + 1.5 && chassis.velocity.x > 0) { run = { t: 0 }; timerEl.classList.add('on'); }
+    if (!run && inLane && cx > STRIP.x0 && cx < STRIP.x0 + 1.5 && chassis.velocity.x > 0) { run = { t: 0, back: 0, n: 0 }; timerEl.classList.add('on'); }
     if (run) {
-      run.t += dt; timerEl.textContent = fmt(run.t);
+      run.t += dt; run.n++; if (speed < -1) run.back++; timerEl.textContent = fmt(run.t);
       if (!inLane || cx < STRIP.x0 - 2) { run = null; timerEl.classList.remove('on'); say('出了跑道，这次不算'); }
       else if (cx >= STRIP.x1) {
-        const t = run.t; run = null; setTimeout(() => timerEl.classList.remove('on'), 2400);
-        const pb = !best || t < best; if (pb) { best = t; localStorage.setItem('njr-game-best', t); }
-        say(`${fmt(t)}${pb ? ' · 新纪录' : ''}<small>NJR 本人跑 100 米：11"78</small>`, 3600);
+        const t = run.t, reversed = run.back > run.n * .8; run = null; setTimeout(() => timerEl.classList.remove('on'), 2400);
+        if (reversed) { findEgg('back', fmt(t)); confetti(chassis.position, [C.coral, C.gold, C.white, C.klein]); }
+        else {
+          const pb = !best || t < best; if (pb) { best = t; localStorage.setItem('njr-game-best', t); }
+          say(`${fmt(t)}${pb ? ' · 新纪录' : ''}<small>NJR 本人跑 100 米：11"78</small>`, 3600);
+        }
       }
     }
 
@@ -536,12 +591,29 @@ export async function start(root, hooks = {}) {
     goalCool -= dt;
     const bp = ball.position;
     if (goalCool <= 0 && bp.x > GOAL.x + .15 && bp.x < GOAL.x + GOAL.d && Math.abs(bp.z - GOAL.z) < GOAL.w / 2 && bp.y < GOAL.h) {
-      goals++; goalCool = 3; say(`进球！<small>第 ${goals} 个</small>`);
+      goals++; goalCool = 3;
+      if (goals === 3) { findEgg('hat', '解锁巴萨涂装，按 P 切换'); applyPaint('barca'); paintBtn.hidden = false; confetti(new THREE.Vector3(GOAL.x, 0, GOAL.z), [0xa50044, 0x004d98, 0xedbb00]); }
+      else say(`进球！<small>第 ${goals} 个${goals < 3 ? '' : ''}</small>`);
       for (let i = 0; i < 24; i++) puff(new THREE.Vector3(GOAL.x + .4, .5 + Math.random(), GOAL.z + (Math.random() - .5) * GOAL.w), 1.4);
       setTimeout(() => { ball.position.copy(BALL0); ball.velocity.setZero(); ball.angularVelocity.setZero(); }, 1600);
     }
     if (bp.y < -3 || Math.abs(bp.x) > HALF + 2 || Math.abs(bp.z) > HALF + 2) { ball.position.copy(BALL0); ball.velocity.setZero(); }
 
+    // the hidden record spins; drive over it for a Jay album's colours
+    vinyl.rotation.y += dt * 1.6; vinylCool -= dt;
+    if (vinylCool <= 0 && Math.hypot(chassis.position.x - VINYL.x, chassis.position.z - VINYL.z) < 1.8) {
+      vinylCool = 4;
+      const k = jayKeys.length ? jayKeys[Math.floor(Math.random() * jayKeys.length)] : null, a = k && hooks.albums[k];
+      if (a) { const c = new THREE.Color(a.bg); bgTarget.copy(c.getHSL({}).l < .35 ? c.lerp(new THREE.Color(C.mint), .55) : c); }
+      findEgg('vinyl', a ? `周杰伦《${a.n}》` : '');
+      confetti(vinyl.position, a ? [a.bg, a.ac, a.ink] : [C.coral, C.gold]);
+    }
+    for (const o of confs) if (o.life > 0) {
+      o.life -= dt; o.v.y -= 14 * dt; o.v.multiplyScalar(1 - dt * 1.4); o.m.position.addScaledVector(o.v, dt);
+      o.m.rotation.x += o.w.x * dt; o.m.rotation.y += o.w.y * dt; o.m.rotation.z += o.w.z * dt;
+      if (o.m.position.y < .02) { o.m.position.y = .02; o.v.set(0, 0, 0); o.w.set(0, 0, 0); }
+      if (o.life <= 0) o.m.visible = false;
+    }
     // engine note
     if (audio) {
       const rpm = Math.min(absV / 24, 1), t = audio.ctx.currentTime;
