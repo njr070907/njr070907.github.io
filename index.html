@@ -314,8 +314,8 @@ html.game-open .cursor{display:none}
 .g-toast small{display:block;font-family:inherit;font-size:16px;opacity:.65;margin-top:6px}
 .g-timer{position:absolute;left:50%;top:64px;transform:translateX(-50%);font-family:"OpenDyslexic",sans-serif;letter-spacing:-.06em;font-size:clamp(34px,5vw,64px);color:#b0402c;font-variant-numeric:tabular-nums;opacity:0;transition:opacity .3s;pointer-events:none}
 .g-timer.on{opacity:1}
-.g-prompt{position:absolute;left:50%;bottom:clamp(22px,5vh,48px);transform:translate(-50%,16px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:14px;border:0;background:#0b1f3a;color:#fdfcf7 !important;border-radius:999px;padding:12px 14px 12px 24px;box-shadow:0 18px 40px -16px rgba(11,31,58,.6);transition:opacity .3s,transform .45s cubic-bezier(.2,.8,.2,1)}
-.g-prompt.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.g-prompt{position:absolute;left:50%;bottom:clamp(22px,5vh,48px);transform:translate(-50%,16px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:14px;border:0;background:#0b1f3a;color:#fdfcf7 !important;border-radius:999px;padding:12px 14px 12px 24px;box-shadow:0 18px 40px -16px rgba(11,31,58,.6);visibility:hidden;transition:opacity .3s,transform .45s cubic-bezier(.2,.8,.2,1),visibility 0s .45s}
+.g-prompt.on{opacity:1;transform:translate(-50%,0);pointer-events:auto;visibility:visible;transition-delay:0s}
 .g-prompt b{font-family:"Ma Shan Zheng",serif;font-weight:400;font-size:22px}.g-prompt span{font-size:13px;opacity:.7}
 .g-prompt kbd{font:inherit;font-size:12px;background:rgba(255,255,255,.14);border-radius:999px;padding:5px 11px}
 .game .g-mini{position:absolute;display:block;right:clamp(14px,2.4vw,28px);top:68px;border-radius:50%;cursor:pointer;background:rgba(255,255,255,.4);backdrop-filter:blur(6px);box-shadow:0 14px 34px -18px rgba(11,31,58,.55);transition:transform .3s cubic-bezier(.2,.8,.2,1)}
@@ -347,6 +347,7 @@ html.game-open .cursor{display:none}
   .g-prompt{bottom:calc(170px + env(safe-area-inset-bottom))}
   .g-toast{top:150px}
 }
+.sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--cline) transparent}
 .case-open .player{opacity:.0;pointer-events:none}
 .player{transition:opacity .4s}
@@ -378,6 +379,7 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
   .contact .grid{gap:30px;margin-top:36px}
   .socials{gap:18px 22px}
 }
+@media (pointer:coarse){nav a,.socials a,.socials .copy,.mail2,#replay{padding:10px 10px;margin:-10px -10px}}
 @media (prefers-reduced-motion:reduce){.cue i{animation:none}}
 </style>
 <link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js" crossorigin>
@@ -476,7 +478,7 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
       <h2 class="display"><span class="roll">Playground</span></h2>
       <p>开着一辆小车在这个网站里乱逛：撞倒 NJR，跑一趟 100 米和本人比，往球门里推球，或者开上牌子回到主页。</p>
     </div>
-    <button class="circle" id="playBtn" data-mag data-cursor="link"><span class="t"><span class="roll">上车</span></span></button>
+    <button class="circle" id="driveBtn" data-mag data-cursor="link"><span class="t"><span class="roll">上车</span></span></button>
   </section>
 
   <section class="band contact" id="contact" data-theme="mint">
@@ -622,7 +624,8 @@ $('mq').innerHTML = [0, 1].map(() => `<span>${words.join(' / ')} /</span>`).join
 
 /* ---------- letter roll ---------- */
 document.querySelectorAll('.roll').forEach(el => {
-  const txt = el.textContent; el.setAttribute('aria-label', txt); el.textContent = '';
+  const txt = el.textContent; el.textContent = '';
+  const sr = document.createElement('span'); sr.className = 'sr'; sr.textContent = txt; el.append(sr);   // the name screen readers read (aria-label on a plain span is ignored)
   [...txt].forEach((c, i) => {
     const ch = document.createElement('span'); ch.className = 'ch'; ch.style.setProperty('--i', i); ch.setAttribute('aria-hidden', 'true');
     const a = document.createElement('span'); a.className = 'a'; a.textContent = c === ' ' ? ' ' : c;
@@ -762,7 +765,7 @@ function closeGame(to) {
   lenis.start(); lenis.scrollTo(to && to !== 'exit' ? '#' + to : '#play', { immediate: true, force: true });
   requestAnimationFrame(updateHoverSoon);
 }
-$('playBtn').addEventListener('click', openGame);
+$('driveBtn').addEventListener('click', openGame);
 gameEl.querySelector('.g-close').addEventListener('click', () => closeGame());
 addEventListener('keydown', e => { if (e.key === 'Escape' && stopGame && !gameEl.classList.contains('map-open')) closeGame(); });
 caseEl.addEventListener('scroll', updateHoverSoon, { passive: true });
@@ -1306,7 +1309,9 @@ function start() {
     camera.left = -W / 2; camera.right = W / 2; camera.top = H / 2; camera.bottom = -H / 2; camera.updateProjectionMatrix();
     const v = new THREE.Vector2(); renderer.getDrawingBufferSize(v); U.uRes.value.copy(v); FU.uRes.value.copy(v);
     fog.scale.set(W, H, 1);
-    const ps = Math.min(dpr, 1.25); dream.width = Math.round(W * ps); dream.height = Math.round(H * ps); paintBase();
+    const ps = Math.min(dpr, 1.25), dw = Math.round(W * ps), dh = Math.round(H * ps);
+    if (dw !== dream.width || dh !== dream.height) { dream.width = dw; dream.height = dh; dreamTex.dispose(); }   // GPU textures keep their first size: drop it so it is re-created at the new one
+    paintBase();
   }
   resize(); addEventListener('resize', resize); addEventListener('njr:quality', resize);
   if (document.fonts) document.fonts.ready.then(paintBase);
