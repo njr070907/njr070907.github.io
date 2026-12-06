@@ -45,11 +45,16 @@ export async function start(root, hooks = {}) {
   // boxes, not planes: SAP broadphase misses infinite planes in ray queries, which the wheels rely on
   const ground = new CANNON.Body({ mass: 0, material: groundMat, shape: new CANNON.Box(new CANNON.Vec3(70, 1, 70)) });
   ground.position.set(0, -1, 0); world.addBody(ground);
-  const HALF = 48;   // invisible walls keep the car on the map
-  [[0, -HALF - 1, 60, 1], [0, HALF + 1, 60, 1], [-HALF - 1, 0, 1, 60], [HALF + 1, 0, 1, 60]].forEach(([x, z, hx, hz]) => {
+  // the play area is an island: grass inside a fence, a sandy rim, then the sea. The walls stand exactly where the fence is.
+  const HALF = 48, FENCE = HALF + .7, EDGE = HALF + 3.2;
+  [[0, -FENCE, FENCE + .3, .25], [0, FENCE, FENCE + .3, .25], [-FENCE, 0, .25, FENCE + .3], [FENCE, 0, .25, FENCE + .3]].forEach(([x, z, hx, hz]) => {
     const w = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(hx, 4, hz)) });
     w.position.set(x, 4, z); world.addBody(w);
   });
+  // roads joining the places worth visiting: [from, to] in world x, z
+  const ROADS = [[[0, 18], [0, -21]], [[-24, 4], [11.5, 4]], [[-14, 4], [-14, -6]], [[11.5, -6], [11.5, 12]], [[-14, 4], [-14, 7]]], RW = 3.2;
+  const segD = (x, z, [[ax, az], [bx, bz]]) => { const dx = bx - ax, dz = bz - az, t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz))); return Math.hypot(x - ax - t * dx, z - az - t * dz); };
+  const roadD = (x, z) => Math.min(...ROADS.map(r => segD(x, z, r)));
 
   /* ---------- ground: mint with contour lines, like the site's background ---------- */
   const groundTex = (() => {
@@ -71,11 +76,41 @@ export async function start(root, hooks = {}) {
       d[p + 3] = 255;
     }
     g.putImageData(img, 0, 0);
+    const N2 = 2048, cv2 = document.createElement('canvas'); cv2.width = cv2.height = N2;
+    const g2 = cv2.getContext('2d'); g2.imageSmoothingQuality = 'high'; g2.drawImage(cv, 0, 0, N2, N2);
+    return paintRoads(cv2, g2, N2);
+  })();
+  function paintRoads(cv, g, N) {
+    // world → canvas: x across, z down
+    const px = N / (EDGE * 2), W = (x, z) => [(x + EDGE) * px, (z + EDGE) * px];
+    g.lineCap = g.lineJoin = 'round';
+    const strokeRoads = (w, style, dash) => { g.setLineDash(dash ? dash.map(d => d * px) : []); g.lineWidth = w * px; g.strokeStyle = style;
+      ROADS.forEach(([a, b]) => { g.beginPath(); g.moveTo(...W(...a)); g.lineTo(...W(...b)); g.stroke(); }); };
+    strokeRoads(RW + .5, '#e3cfa2'); strokeRoads(RW, '#f6ead0');
+    g.beginPath(); g.arc(...W(0, 4), 4.6 * px, 0, Math.PI * 2); g.fillStyle = '#e3cfa2'; g.fill();
+    g.beginPath(); g.arc(...W(0, 4), 4.2 * px, 0, Math.PI * 2); g.fillStyle = '#f6ead0'; g.fill();
+    strokeRoads(.14, 'rgba(255,255,255,.95)', [1.1, 1.3]); g.setLineDash([]);
+    g.beginPath(); g.arc(...W(0, 4), 3.2 * px, 0, Math.PI * 2); g.lineWidth = .12 * px; g.strokeStyle = 'rgba(176,64,44,.45)'; g.stroke();
+    // the sandy rim, with a darker wet line where it meets the sea
+    g.beginPath(); g.rect(0, 0, N, N); g.roundRect(...W(-HALF - .2, -HALF - .2), (HALF + .2) * 2 * px, (HALF + .2) * 2 * px, 1.5 * px);
+    g.fillStyle = '#f3e3bd'; g.fill('evenodd');
+    g.lineWidth = .9 * px; g.strokeStyle = '#e2cc9c'; g.strokeRect(.45 * px, .45 * px, N - .9 * px, N - .9 * px);
     const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
     return t;
-  })();
-  const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(HALF * 2 + 60, HALF * 2 + 60), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
+  }
+  const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(EDGE * 2, EDGE * 2), new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1 }));
   groundMesh.rotation.x = -Math.PI / 2; groundMesh.receiveShadow = true; scene.add(groundMesh);
+  // the island's sandy flank, and the sea around it
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(EDGE * 2, 1.2, EDGE * 2), new THREE.MeshStandardMaterial({ color: 0xe8d4a6, roughness: 1 }));
+  slab.position.y = -.61; scene.add(slab);
+  const seaTex = (() => {
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256; const g = cv.getContext('2d');
+    g.fillStyle = '#8cc6ea'; g.fillRect(0, 0, 256, 256); g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 2.5; g.lineCap = 'round';
+    for (let i = 0; i < 9; i++) { const y = (i * 71) % 256, x = (i * 113) % 256; g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + 14, y - 6, x + 28, y); g.quadraticCurveTo(x + 42, y + 6, x + 56, y); g.stroke(); }
+    const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(36, 36); return t;
+  })();
+  const sea = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), new THREE.MeshStandardMaterial({ map: seaTex, roughness: .55 }));
+  sea.rotation.x = -Math.PI / 2; sea.position.y = -.32; sea.receiveShadow = true; scene.add(sea);
 
   /* ---------- helpers ---------- */
   const mat = (color, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: .62, metalness: 0, flatShading: true, ...o });
@@ -289,7 +324,12 @@ export async function start(root, hooks = {}) {
     const poly = (pts, fill, stroke) => { g.beginPath(); pts.forEach(([x, z], i) => { const [a, b] = P(x, z); i ? g.lineTo(a, b) : g.moveTo(a, b); }); g.closePath(); if (fill) { g.fillStyle = fill; g.fill(); } if (stroke) { g.strokeStyle = stroke; g.lineWidth = 1; g.stroke(); } };
     g.save(); g.beginPath(); if (big) g.roundRect(1, 1, css - 2, css - 2, 22); else g.arc(R, R, R - 1, 0, Math.PI * 2); g.clip();
     if (big) { g.fillStyle = 'rgba(11,31,58,.06)'; g.fillRect(0, 0, css, css); }
+    g.fillStyle = '#a8d5ef'; g.fillRect(0, 0, css, css);
+    poly([[-EDGE, -EDGE], [EDGE, -EDGE], [EDGE, EDGE], [-EDGE, EDGE]], '#f3e3bd');
     poly([[-HALF, -HALF], [HALF, -HALF], [HALF, HALF], [-HALF, HALF]], hex(bgCol), 'rgba(11,31,58,.25)');
+    g.lineCap = 'round'; g.lineWidth = RW * k; g.strokeStyle = '#f6ead0';
+    ROADS.forEach(([a, b]) => { g.beginPath(); g.moveTo(...P(...a)); g.lineTo(...P(...b)); g.stroke(); });
+    g.beginPath(); g.arc(...P(0, 4), 4.2 * k, 0, Math.PI * 2); g.fillStyle = '#f6ead0'; g.fill();
     poly([[STRIP.x0 - 4, STRIP.z - STRIP.w / 2], [STRIP.x1 + 4, STRIP.z - STRIP.w / 2], [STRIP.x1 + 4, STRIP.z + STRIP.w / 2], [STRIP.x0 - 4, STRIP.z + STRIP.w / 2]], hex(C.track));
     poly([[PITCH.x - PITCH.w / 2, PITCH.z - PITCH.h / 2], [PITCH.x + PITCH.w / 2, PITCH.z - PITCH.h / 2], [PITCH.x + PITCH.w / 2, PITCH.z + PITCH.h / 2], [PITCH.x - PITCH.w / 2, PITCH.z + PITCH.h / 2]], '#9ed9a8');
     if (big) bigHits = [];
@@ -335,9 +375,12 @@ export async function start(root, hooks = {}) {
   /* ---------- a few trees and rocks, for scale ---------- */
   const treeM = [mat(0x6fbf98), mat(0x4fa37f)], trunkM = mat(0x8a6a4f), rockM = mat(0xc7d6cf);
   const rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
-  const clearOf = (x, z) => Math.max(Math.abs(x), Math.abs(z)) > 27 && Math.hypot(x - VINYL.x, z - VINYL.z) > 5 && !(Math.abs(z - STRIP.z) < 6 && Math.abs(x) < 28) && !(Math.abs(x - PITCH.x) < 11 && Math.abs(z - PITCH.z) < 9)
-    && pads.every(p => Math.hypot(x - p.x, z - p.z) > 5) && !(Math.abs(x + 14) < 4 && Math.abs(z - 10) < 4);
-  for (let n = 0; n < 140; n++) {
+  // free ground: off the roads, clear of the strip, pitch, pads, crates, letters, spawn and the hidden record
+  const free = (x, z, m = 0) => roadD(x, z) > RW / 2 + m && Math.hypot(x - VINYL.x, z - VINYL.z) > 4 + m && !(Math.abs(z - STRIP.z) < 4 + m && Math.abs(x) < 26 + m)
+    && !(Math.abs(x - PITCH.x) < 9 + m && Math.abs(z - PITCH.z) < 9.5 + m) && pads.every(p => Math.hypot(x - p.x, z - p.z) > 3 + m)
+    && !(Math.abs(x + 14) < 3 + m && Math.abs(z - 10) < 3 + m) && !(Math.abs(z + 6) < 2 + m && Math.abs(x) < 5 + m) && Math.hypot(x, z - 4) > 5 + m;
+  const clearOf = (x, z) => free(x, z, 1.8) && (Math.max(Math.abs(x), Math.abs(z)) > 27 || rnd() < .45);
+  for (let n = 0; n < 170; n++) {
     const x = (rnd() * 2 - 1) * (HALF - 3), z = (rnd() * 2 - 1) * (HALF - 3);
     if (!clearOf(x, z)) continue;
     if (rnd() < .7) {
@@ -351,6 +394,119 @@ export async function start(root, hooks = {}) {
       r.position.set(x, s * .5, z); r.rotation.set(rnd() * 3, rnd() * 3, 0); scene.add(r);
       const b = new CANNON.Body({ mass: 0, shape: new CANNON.Sphere(s * .85) }); b.position.set(x, s * .5, z); world.addBody(b);
     }
+  }
+
+  /* ---------- decoration: fence, lamps, signpost, stand, flowers, beach, sea life, sky ---------- */
+  const anims = [];   // (dt, t) → void, run every frame
+  // the fence: posts every 2 m, white and coral, with two rails
+  {
+    const posts = [];
+    for (let a = -FENCE; a <= FENCE + .01; a += 2) posts.push([a, -FENCE], [a, FENCE], [-FENCE, a], [FENCE, a]);
+    const pm = new THREE.InstancedMesh(new THREE.BoxGeometry(.16, .8, .16), mat(0xffffff), posts.length), m4 = new THREE.Matrix4(), cWhite = new THREE.Color(C.white), cCoral = new THREE.Color(C.coral);
+    posts.forEach(([x, z], i) => { m4.makeTranslation(x, .4, z); pm.setMatrixAt(i, m4); pm.setColorAt(i, (Math.round((x + z) / 2) & 1) ? cCoral : cWhite); });
+    pm.castShadow = pm.receiveShadow = true; scene.add(pm);
+    const railM = mat(C.white);
+    for (const y of [.36, .64]) [[0, -FENCE, FENCE * 2, .07], [0, FENCE, FENCE * 2, .07], [-FENCE, 0, .07, FENCE * 2], [FENCE, 0, .07, FENCE * 2]].forEach(([x, z, w, d]) => {
+      const r = new THREE.Mesh(new THREE.BoxGeometry(w, .08, d), railM); r.position.set(x, y, z); r.castShadow = true; scene.add(r); });
+  }
+  // street lamps along the roads; they light up with the car's headlights
+  const lampHeadM = mat(0xfff1c2, { emissive: 0xffe39a, emissiveIntensity: .2 });
+  {
+    const poleM = mat(C.ink);
+    // [x, z, yaw]: the arm (local +x) reaches over the road
+    const spots = [[-18, -12, 10, 15].map((z, i) => [i % 2 ? 2.4 : -2.4, z]), [-20, -8, 6].map((x, i) => [x, i % 2 ? 1.6 : 6.4])].flat()
+      .map(([x, z]) => [x, z, Math.abs(x) < 3 ? (x > 0 ? Math.PI : 0) : (z < 4 ? -Math.PI / 2 : Math.PI / 2)]);
+    spots.forEach(([x, z, yaw]) => {
+      const g = new THREE.Group(), pole = new THREE.Mesh(new THREE.CylinderGeometry(.06, .09, 2.8, 6), poleM), arm = new THREE.Mesh(new THREE.BoxGeometry(.5, .06, .06), poleM), head = new THREE.Mesh(new THREE.BoxGeometry(.34, .16, .26), lampHeadM);
+      pole.position.y = 1.4; arm.position.set(.22, 2.75, 0); head.position.set(.44, 2.68, 0); g.add(pole, arm, head);
+      g.position.set(x, 0, z); g.rotation.y = yaw;
+      shadowy(g); scene.add(g);
+      const b = new CANNON.Body({ mass: 0, shape: new CANNON.Cylinder(.1, .1, 2.8, 6) }); b.position.set(x, 1.4, z); world.addBody(b);
+    });
+  }
+  // a signpost by the plaza pointing at the places
+  {
+    const sx = 3.2, sz = 7.4, g = new THREE.Group(), woodM = mat(0x8a6a4f);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(.14, 2.6, .14), woodM); post.position.y = 1.3; g.add(post);
+    [['作品', -14, -6, C.klein], ['跑道', 0, -24, C.track], ['球场', 20, 12, 0x3f9a5a], ['联系', 0, 18, C.ink]].forEach(([name, x, z, col], i) => {
+      const arm = new THREE.Group(), board = new THREE.Mesh(new THREE.BoxGeometry(1.5, .36, .07), mat(col)), tip = new THREE.Mesh(new THREE.CylinderGeometry(.26, .26, .07, 3), mat(col));
+      board.position.x = .82; tip.rotation.x = Math.PI / 2; tip.position.x = 1.6; arm.add(board, tip);
+      [1, -1].forEach(sd => { const t = label(name, { size: 64, color: '#ffffff', w: 256, h: 80 }); t.scale.setScalar(.42); t.position.set(.78, 0, sd * .04); if (sd < 0) t.rotation.y = Math.PI; arm.add(t); });
+      arm.position.y = 2.25 - i * .45; arm.rotation.y = Math.atan2(-(z - sz), x - sx); g.add(arm);
+    });
+    g.position.set(sx, 0, sz); shadowy(g); scene.add(g);
+    const b = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(.1, 1.3, .1)) }); b.position.set(sx, 1.3, sz); world.addBody(b);
+  }
+  // a little stand beside the pitch
+  {
+    const g = new THREE.Group(), cols = [C.coral, C.white, C.klein];
+    cols.forEach((c, r) => { const step = new THREE.Mesh(new THREE.BoxGeometry(9, .36, .8), mat(c)); step.position.set(0, .18 + r * .36, r * .8); g.add(step);
+      const fill = new THREE.Mesh(new THREE.BoxGeometry(9, .18 + r * .36, .8), mat(0xdfe9e4)); fill.position.set(0, (.18 + r * .36) / 2, r * .8); if (r) g.add(fill); });
+    g.position.set(PITCH.x, 0, PITCH.z + PITCH.h / 2 + 1.4); shadowy(g); scene.add(g);
+    const b = new CANNON.Body({ mass: 0, shape: new CANNON.Box(new CANNON.Vec3(4.5, .55, 1.2)) }); b.position.set(PITCH.x, .55, PITCH.z + PITCH.h / 2 + 2.2); world.addBody(b);
+  }
+  // grass tufts and flower patches (no physics: the car drives through them)
+  {
+    const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3(), col = new THREE.Color();
+    const scatter = (geo, n, place, colors, y) => {
+      const im = new THREE.InstancedMesh(geo, mat(0xffffff), n); let k = 0;
+      for (let tries = 0; k < n && tries < n * 6; tries++) { const p = place(); if (!p) continue;
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rnd() * 6); const s = .7 + rnd() * .6; sc.set(s, s, s); pos.set(p[0], y * s, p[1]);
+        im.setMatrixAt(k, m4.compose(pos, q, sc)); im.setColorAt(k, col.set(colors[Math.floor(rnd() * colors.length)])); k++; }
+      im.count = k; im.receiveShadow = true; scene.add(im); };
+    scatter(new THREE.IcosahedronGeometry(.2, 0).scale(1, .45, 1), 520, () => { const x = (rnd() * 2 - 1) * (HALF - 1), z = (rnd() * 2 - 1) * (HALF - 1); return free(x, z, .2) ? [x, z] : null; }, [0x8fd0ab, 0x74c296, 0xa6dcbe], .06);
+    const patches = []; for (let i = 0; i < 400 && patches.length < 40; i++) { const x = (rnd() * 2 - 1) * (HALF - 3), z = (rnd() * 2 - 1) * (HALF - 3); if (free(x, z, 1)) patches.push([x, z]); }
+    scatter(new THREE.IcosahedronGeometry(.13, 0), 640, () => { const [cx, cz] = patches[Math.floor(rnd() * patches.length)], a = rnd() * 6.3, r = rnd() * 1.6, x = cx + Math.cos(a) * r, z = cz + Math.sin(a) * r; return free(x, z, .2) ? [x, z] : null; },
+      [C.coral, C.white, C.gold, 0x7aa2ff, 0xff9fb0], .15);
+  }
+  // the beach: umbrellas and towels on the sand outside the fence
+  {
+    const towelCols = [C.coral, C.klein, C.gold, C.white];
+    [[-30, -1], [6, -1], [36, -1], [-18, 1], [22, 1], [-1, -36], [1, 10], [-1, 30], [1, -20]].forEach(([u, sd], i) => {
+      const onX = i < 5, d = (HALF + 2) * sd, x = onX ? u : d, z = onX ? d : u, g = new THREE.Group();
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 1.6, 5), mat(C.white)); pole.position.y = .8;
+      const top = new THREE.Mesh(new THREE.ConeGeometry(1, .45, 8), mat(towelCols[i % 3])); top.position.y = 1.65;
+      g.add(pole, top); g.position.set(x, 0, z); g.rotation.z = (i % 2 ? .12 : -.12); shadowy(g); scene.add(g);
+      const towel = new THREE.Mesh(new THREE.PlaneGeometry(.7, 1.5), new THREE.MeshStandardMaterial({ color: towelCols[(i + 1) % 4], roughness: 1 }));
+      flat(towel, x + (onX ? .9 : 0), z + (onX ? 0 : .9), i * .7, .03);
+    });
+  }
+  // buoys bobbing around the island, and a sailboat going round
+  {
+    const buoyM = mat(C.coral), bandM = mat(C.white), buoys = [];
+    for (let a = -EDGE; a <= EDGE; a += 14) [[a, -EDGE - 5], [a, EDGE + 5], [-EDGE - 5, a], [EDGE + 5, a]].forEach(([x, z]) => {
+      const g = new THREE.Group(), b = new THREE.Mesh(new THREE.CylinderGeometry(.22, .34, .7, 8), buoyM), band = new THREE.Mesh(new THREE.CylinderGeometry(.25, .27, .14, 8), bandM);
+      b.position.y = .2; band.position.y = .25; g.add(b, band); g.position.set(x, -.32, z); scene.add(g); buoys.push([g, rnd() * 6]); });
+    const boat = new THREE.Group(), hull = new THREE.Mesh(new THREE.BoxGeometry(.9, .4, 2.4), mat(C.white)), mast = new THREE.Mesh(new THREE.CylinderGeometry(.04, .04, 2.4, 5), mat(C.ink));
+    const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(0, 2); sh.lineTo(1.3, 0); sh.closePath();
+    const sail = new THREE.Mesh(new THREE.ShapeGeometry(sh), new THREE.MeshStandardMaterial({ color: C.coral, side: THREE.DoubleSide, roughness: .8 }));
+    hull.position.y = .1; mast.position.y = 1.4; sail.rotation.y = Math.PI / 2; sail.position.set(0, .45, .05); boat.add(hull, mast, sail); shadowy(boat); scene.add(boat);
+    let ba = 1.2;
+    anims.push((dt, t) => {
+      for (const [g, ph] of buoys) { g.position.y = -.32 + Math.sin(t * 1.6 + ph) * .06; g.rotation.z = Math.sin(t * 1.3 + ph) * .1; }
+      ba += dt * .025; const R = EDGE + 12; boat.position.set(Math.cos(ba) * R, -.3 + Math.sin(t * 1.4) * .05, Math.sin(ba) * R); boat.rotation.y = -ba; boat.rotation.z = Math.sin(t * 1.1) * .05;
+      seaTex.offset.x = t * .004; seaTex.offset.y = t * .0025;
+    });
+  }
+  // clouds drifting over (their shadows sweep the ground) and a hot-air balloon
+  {
+    const cloudM = mat(0xffffff, { emissive: 0xffffff, emissiveIntensity: .25 }), clouds = [];
+    for (let i = 0; i < 8; i++) {
+      const g = new THREE.Group(), n = 3 + Math.floor(rnd() * 3);
+      for (let k = 0; k < n; k++) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(1 + rnd() * 1.1, 0), cloudM); b.position.set((k - n / 2) * 1.3, rnd() * .5, (rnd() - .5) * 1.4); b.scale.y = .62; g.add(b); }
+      g.position.set((rnd() * 2 - 1) * 70, 15 + rnd() * 5, (rnd() * 2 - 1) * 60); g.traverse(o => { if (o.isMesh) o.castShadow = true; }); scene.add(g); clouds.push(g);
+    }
+    const balloon = new THREE.Group();
+    const bTex = (() => { const cv = document.createElement('canvas'); cv.width = 256; cv.height = 8; const g = cv.getContext('2d');
+      for (let i = 0; i < 8; i++) { g.fillStyle = i % 2 ? '#fdfcf7' : '#ff6b6b'; g.fillRect(i * 32, 0, 32, 8); } const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+    const env = new THREE.Mesh(new THREE.SphereGeometry(2, 16, 12), new THREE.MeshStandardMaterial({ map: bTex, roughness: .7, flatShading: true })); env.scale.y = 1.15;
+    const basket = new THREE.Mesh(new THREE.BoxGeometry(.8, .6, .8), mat(0x8a6a4f)); basket.position.y = -3.3;
+    const ropeM = mat(C.ink); [[-.35, -.35], [.35, -.35], [-.35, .35], [.35, .35]].forEach(([x, z]) => { const r = new THREE.Mesh(new THREE.CylinderGeometry(.02, .02, 1.3, 3), ropeM); r.position.set(x, -2.4, z); balloon.add(r); });
+    balloon.add(env, basket); balloon.position.set(-24, 12, -34); shadowy(balloon); scene.add(balloon);
+    anims.push((dt, t) => {
+      for (const c of clouds) { c.position.x += dt * .7; if (c.position.x > 75) c.position.x = -75; }
+      balloon.position.y = 12 + Math.sin(t * .5) * .8; balloon.rotation.y = t * .08;
+    });
   }
 
   /* ---------- dust puffs and skid marks ---------- */
@@ -707,7 +863,8 @@ export async function start(root, hooks = {}) {
     lampK += ((lightsOn ? 1 : 0) - lampK) * (1 - Math.exp(-dt * 8));
     const L = car.userData.lamps;
     L.beamM.opacity = .55 * lampK; car.userData.beams.forEach(b => { b.visible = lampK > .02; });
-    L.lightM.emissiveIntensity = .12 + 1.5 * lampK;
+    L.lightM.emissiveIntensity = .12 + 1.5 * lampK; lampHeadM.emissiveIntensity = .2 + 1.4 * lampK;
+    for (const f of anims) f(dt, now / 1000);
     L.tailM.emissiveIntensity += (((kDown || hand) ? 1.8 : .3) - L.tailM.emissiveIntensity) * (1 - Math.exp(-dt * 14));
     if (toastT > 0) { toastT -= dt; if (toastT <= 0) toast.classList.remove('on'); }
     drawMap(mini, miniSize, false); if (mapOpen) drawMap(bigCv, bigSize, true);
