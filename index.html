@@ -326,6 +326,13 @@ html.game-open .cursor{display:none}
 .g-toast small{display:block;font-family:inherit;font-size:16px;opacity:.65;margin-top:6px}
 .g-timer{position:absolute;left:50%;top:64px;transform:translateX(-50%);font-family:"OpenDyslexic",sans-serif;letter-spacing:-.06em;font-size:clamp(34px,5vw,64px);color:#b0402c;font-variant-numeric:tabular-nums;opacity:0;transition:opacity .3s;pointer-events:none}
 .g-timer.on{opacity:1}
+.g-pk{position:absolute;left:50%;top:62px;transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:8px;pointer-events:none;text-align:center}
+.game.pk-open .g-pk{display:flex}
+.game.pk-open .g-mini,.game.pk-open .g-help{display:none}
+.g-pk-score{font-family:"Ma Shan Zheng",serif;font-size:26px;font-weight:400;color:#0b1f3a;background:rgba(255,255,255,.7);padding:4px 16px;border-radius:999px}
+.g-pk-bar{width:min(260px,60vw);height:12px;border-radius:999px;background:linear-gradient(90deg,rgba(11,31,58,.15) 0 55%,rgba(63,191,106,.35) 55% 84%,rgba(255,107,107,.35) 84%);overflow:hidden;border:1px solid rgba(11,31,58,.2)}
+.g-pk-bar i{display:block;height:100%;width:0;border-radius:999px;background:#ffd27a}
+.g-pk-tip{font-size:12px;color:#0b1f3a;opacity:.75}
 .g-prompt{position:absolute;left:50%;bottom:clamp(22px,5vh,48px);transform:translate(-50%,16px);opacity:0;pointer-events:none;display:flex;align-items:center;gap:14px;border:0;background:#0b1f3a;color:#fdfcf7 !important;border-radius:999px;padding:12px 14px 12px 24px;box-shadow:0 18px 40px -16px rgba(11,31,58,.6);visibility:hidden;transition:opacity .3s,transform .45s cubic-bezier(.2,.8,.2,1),visibility 0s .45s}
 .g-prompt.on{opacity:1;transform:translate(-50%,0);pointer-events:auto;visibility:visible;transition-delay:0s}
 .g-prompt b{font-family:"Ma Shan Zheng",serif;font-weight:400;font-size:22px}.g-prompt span{font-size:13px;opacity:.7}
@@ -525,8 +532,9 @@ html.case-open{overflow:hidden}.case{scrollbar-width:thin;scrollbar-color:var(--
   <div class="g-top"><span class="g-title"><b>NJR</b> · Playground</span><span class="g-r"><button class="g-btn g-mute" aria-pressed="true">声音：开</button><button class="g-btn g-close" aria-label="退出游戏">下车 ×</button></span></div>
   <div class="g-timer" aria-live="polite"></div>
   <div class="g-toast" aria-live="polite"></div>
+  <div class="g-pk" aria-live="polite"><b class="g-pk-score"></b><div class="g-pk-bar"><i></i></div><span class="g-pk-tip"></span></div>
   <button class="g-prompt"></button>
-  <div class="g-help">WASD / 方向键 开车 · 空格 漂移 · Shift 加速 · H 喇叭 · L 车灯 · P 涂装 · R 复位 · M 地图 · Enter 投影翻页 · 滚轮 缩放 · Esc 下车</div>
+  <div class="g-help">WASD / 方向键 开车 · 空格 漂移 · Shift 加速 · H 喇叭 · L 车灯 · P 涂装 · R 复位 · M 地图 · Enter 互动 / 点球 · 滚轮 缩放 · Esc 下车</div>
   <div class="g-touch"><div class="g-stick"><div class="g-knob"></div></div><div class="g-btns"><div class="g-small"><button class="g-paint" hidden>涂装</button><button class="g-horn">喇叭</button><button class="g-light">车灯</button><button class="g-reset">复位</button></div><button class="g-brake">漂移</button><button class="g-boost">加速</button></div></div>
   <div class="g-load">正在把车开出来…</div>
 </div>
@@ -802,7 +810,7 @@ function closeGame(to) {
 }
 $('driveBtn').addEventListener('click', openGame);
 gameEl.querySelector('.g-close').addEventListener('click', () => closeGame());
-addEventListener('keydown', e => { if (e.key === 'Escape' && stopGame && !gameEl.classList.contains('map-open')) closeGame(); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && stopGame && !gameEl.classList.contains('map-open') && !gameEl.classList.contains('pk-open')) closeGame(); });
 caseEl.addEventListener('scroll', updateHoverSoon, { passive: true });
 function updateHoverSoon() { if (typeof updateHover === 'function') updateHover(); }
 addEventListener('njr:intro-done', () => { const i = caseFromHash(); if (i >= 0) setTimeout(() => openCase(i, null, false), 600); });
