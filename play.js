@@ -15,10 +15,11 @@ export async function start(root, hooks = {}) {
   const canvas = root.querySelector('canvas');
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   // quality ladder: pixel ratio steps down when frames are slow; the last step also drops shadows
-  const PR = [Math.min(devicePixelRatio, 2), Math.min(devicePixelRatio, 1.5), 1, .8];
-  let qLevel = matchMedia('(pointer: coarse)').matches ? 1 : 0, qAcc = 0, qSq = 0, qN = 0, qT = 0, qStart = performance.now();
+  const COARSE = matchMedia('(pointer: coarse)').matches;   // phones: start lighter, their screens are small and dense anyway
+  const PR = COARSE ? [Math.min(devicePixelRatio, 1.5), Math.min(devicePixelRatio, 1.25), 1, .8] : [Math.min(devicePixelRatio, 2), Math.min(devicePixelRatio, 1.5), 1, .8];
+  let qLevel = COARSE ? 1 : 0, qAcc = 0, qSq = 0, qN = 0, qT = 0, qStart = performance.now();
   renderer.setPixelRatio(PR[qLevel]);
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = true; renderer.shadowMap.type = COARSE ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.NoToneMapping;   // keep the site's flat, saturated palette
   const scene = new THREE.Scene();
@@ -28,7 +29,7 @@ export async function start(root, hooks = {}) {
 
   const hemi = new THREE.HemisphereLight(0xffffff, 0x8fae7a, 1.05); scene.add(hemi);
   const sun = new THREE.DirectionalLight(0xfff4e6, 1.55);
-  sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+  sun.castShadow = true; sun.shadow.mapSize.set(COARSE ? 1024 : 2048, COARSE ? 1024 : 2048);
   Object.assign(sun.shadow.camera, { left: -30, right: 30, top: 30, bottom: -30, near: 1, far: 90 }); sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.bias = -.0004; sun.shadow.normalBias = .03;
   scene.add(sun, sun.target);
@@ -1301,8 +1302,9 @@ export async function start(root, hooks = {}) {
   resize(); addEventListener('resize', resize);
 
   /* ---------- loop ---------- */
+  const qInv = new THREE.Quaternion(), qTmp = new THREE.Quaternion();
   const camPos = new THREE.Vector3(), camLook = new THREE.Vector3(), tmpV = new THREE.Vector3(), up = new CANNON.Vec3(), fwdV = new CANNON.Vec3();
-  const STICK_SIGN = 1;
+  const STICK_SIGN = 1; let stickRev = false;
   let steer = 0, last = performance.now(), flipT = 0, raf = 0, firstFrame = true, puffAcc = 0, skidAcc = 0;
   const loop = now => {
     raf = requestAnimationFrame(loop);
@@ -1316,19 +1318,22 @@ export async function start(root, hooks = {}) {
     // controls → forces
     if (overboard) keys.clear();   // over the fence: no more driving
     const stickMag = Math.hypot(touch.x, touch.y);
-    const kUp = keys.has('w') || keys.has('arrowup') || stickMag > .25, kDown = keys.has('s') || keys.has('arrowdown');
+    let kUp = keys.has('w') || keys.has('arrowup'), kDown = keys.has('s') || keys.has('arrowdown');
     const kL = keys.has('a') || keys.has('arrowleft'), kR = keys.has('d') || keys.has('arrowright');
     const hand = keys.has(' ') || touch.brake, boost = keys.has('shift') || touch.boost;
     chassis.quaternion.vmult(new CANNON.Vec3(0, 0, 1), fwdV);
     const speed = chassis.velocity.dot(fwdV);   // signed, forward > 0
     const absV = Math.abs(speed);
-    // the stick points where the nose should go, in screen terms: turn towards it and drive
+    // the stick points where the car should go, in screen terms. Roughly ahead: turn the nose towards it and drive.
+    // Pulled back behind the car: brake, then reverse, swinging the tail towards it.
     let steerIn = (kL ? 1 : 0) - (kR ? 1 : 0);
     if (stickMag > .25) {
       const dx = -CAMF.z * touch.x - CAMF.x * touch.y, dz = CAMF.x * touch.x - CAMF.z * touch.y;   // screen right / up, laid on the ground
       const ang = Math.atan2(fwdV.z * dx - fwdV.x * dz, fwdV.x * dx + fwdV.z * dz);
-      steerIn = THREE.MathUtils.clamp(STICK_SIGN * ang * 2.2, -1, 1);
-    }
+      stickRev = Math.abs(ang) > (stickRev ? 1.3 : 2.1);   // ~120° to start backing up, back under ~75° to drive forward again
+      if (stickRev) { const angT = ang - Math.sign(ang) * Math.PI; steerIn = THREE.MathUtils.clamp(-STICK_SIGN * angT * 2.2, -1, 1); kDown = true; }
+      else { steerIn = THREE.MathUtils.clamp(STICK_SIGN * ang * 2.2, -1, 1); kUp = true; }
+    } else stickRev = false;
     const maxSteer = THREE.MathUtils.lerp(.62, .22, Math.min(absV / 20, 1));
     steer += (steerIn * maxSteer - steer) * (1 - Math.exp(-dt * 10));
     vehicle.setSteeringValue(steer, 0); vehicle.setSteeringValue(steer, 1);
@@ -1368,11 +1373,15 @@ export async function start(root, hooks = {}) {
       if (o.splash && chassis.position.y < -1.6) { chassis.velocity.set(0, 0, 0); chassis.type = CANNON.Body.STATIC; } }
 
     // sync meshes
-    car.position.copy(chassis.position); car.quaternion.copy(chassis.quaternion);
-    for (let i = 0; i < 4; i++) { vehicle.updateWheelTransform(i); const t = vehicle.wheelInfos[i].worldTransform; wheelMeshes[i].position.copy(t.position); wheelMeshes[i].quaternion.copy(t.quaternion); }
-    for (const [m, b] of dynamic) { m.position.copy(b.position); m.quaternion.copy(b.quaternion); }
+    // draw the in-between of the last two physics steps: screens run at 60/90/120 Hz, physics at a fixed 60, and drawing raw steps judders
+    car.position.copy(chassis.interpolatedPosition); car.quaternion.copy(chassis.interpolatedQuaternion);
+    qInv.copy(chassis.quaternion).invert();
+    for (let i = 0; i < 4; i++) { vehicle.updateWheelTransform(i); const t = vehicle.wheelInfos[i].worldTransform, wm = wheelMeshes[i];
+      wm.position.copy(t.position).sub(chassis.position).applyQuaternion(qInv).applyQuaternion(car.quaternion).add(car.position);   // wheel in car space, put back on the drawn car
+      wm.quaternion.copy(qInv).multiply(qTmp.copy(t.quaternion)).premultiply(car.quaternion); }
+    for (const [m, b] of dynamic) { m.position.copy(b.interpolatedPosition); m.quaternion.copy(b.interpolatedQuaternion); }
     for (const L of lamps) if (L.down) {
-      L.g.position.copy(L.b.position); L.g.quaternion.copy(L.b.quaternion);
+      L.g.position.copy(L.b.interpolatedPosition); L.g.quaternion.copy(L.b.interpolatedQuaternion);
       L.down -= dt;
       if (L.down <= 0) {   // stand back up, but never right next to the car
         const [x, z, yaw] = L.home;
@@ -1560,7 +1569,7 @@ export async function start(root, hooks = {}) {
 
     // camera: fixed angle, follows with lag and leads a little in the direction of travel
     const lead = tmpV.set(chassis.velocity.x, 0, chassis.velocity.z).multiplyScalar(.28).clampLength(0, 5);
-    const target = new THREE.Vector3(chassis.position.x, 0, chassis.position.z).add(lead);
+    const target = new THREE.Vector3(car.position.x, 0, car.position.z).add(lead);
     const hk = Math.max(0, ...holos.map(h => h.k)); target.x += CAMF.x * 5.6 * hk; target.z += CAMF.z * 5.6 * hk;
     const off = new THREE.Vector3(9, 13, 11).multiplyScalar(zoom * (camera.aspect < 1 ? 1.25 : 1) * (1 + .22 * hk));
     if (firstFrame) { camLook.copy(target); camPos.copy(target).add(off); firstFrame = false; }
@@ -1596,7 +1605,7 @@ export async function start(root, hooks = {}) {
     renderer.render(scene, camera);
   };
   raf = requestAnimationFrame(loop);
-  say((matchMedia('(pointer: coarse)').matches ? '摇杆指向哪，车头就开向哪' : 'WASD 或方向键开车') + '<small>M 打开地图，14 个地点、10 个彩蛋等你找</small>', 3600);
+  say(COARSE ? '摇杆推向哪，车就开向哪<small>往车尾方向拉是倒车 · 点小地图看全岛</small>' : 'WASD 或方向键开车<small>M 打开地图，14 个地点、10 个彩蛋等你找</small>', 3600);
 
   /* ---------- teardown ---------- */
   return function stop() {
